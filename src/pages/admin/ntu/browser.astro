@@ -1,10 +1,9 @@
 ---
-import BaseLayout from '../../../layouts/BaseLayout.astro';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
 
 if (!Astro.locals.adminSession) return Astro.redirect('/admin/login?next=%2Fadmin%2Fntu%2Fbrowser');
 ---
-<BaseLayout title="连接学校账号">
-  <meta slot="head" name="robots" content="noindex,nofollow" />
+<AdminLayout title="连接学校账号">
   <div class="container page-shell admin-dashboard" id="browser">
     <header class="admin-heading">
       <div>
@@ -57,7 +56,7 @@ if (!Astro.locals.adminSession) return Astro.redirect('/admin/login?next=%2Fadmi
     <p id="browser-feedback" role="status"></p>
     <p>显示“已连接”后，可关闭窗口，回到<a href="/admin/ntu#settings">学校连接页</a>读取或选择课程。</p>
   </div>
-</BaseLayout>
+</AdminLayout>
 
 <style>
   section { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 18px; }

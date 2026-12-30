@@ -12,15 +12,15 @@ const ready = ntu.configured.cookie && ntu.config.courseIds.length > 0;
 const status: Record<string, string> = { running: '同步中', done: '已完成', failed: '同步失败', interrupted: '已中断' };
 ---
 
-<StudyLayout title="同步设置" description="管理 NTULearn 的课件和作业同步。公告与日历的更新频率在学校连接页单独设置。">
+<StudyLayout title="文件同步" description="管理 NTULearn 的课件和作业同步。公告与日历的更新频率在学校连接页单独设置。">
   <Fragment slot="actions">
     <form method="post" action="/api/admin/study" data-action="sync">
-      <button type="submit" class="primary-button admin-primary-action" disabled={!ready}>立即同步</button>
+      <button type="submit" class="primary-button admin-primary-action" disabled={!ready}>立即同步文件</button>
     </form>
-    <a class="text-button" href="/admin/ntu">学校连接</a>
+    <a class="text-button" href="/admin/ntu#settings">学校连接</a>
   </Fragment>
   <section>
-    <h2>文件同步</h2>
+    <h2>同步设置</h2>
     <p class="muted">{ready ? `已选择 ${ntu.config.courseIds.length} 门课程。` : '请先连接学校账号并选择要同步的课程。'}
       文件由服务器上的独立进程获取。首次同步建立课程基线，后续可自动分析新课件。
     </p>

@@ -1,5 +1,5 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import AdminLayout from '../../layouts/AdminLayout.astro';
 import { listFlights, listTrips } from '../../server/database';
 import { airlineNames } from '../../server/airlines';
 import { formatFlightDate } from '../../lib/content';
@@ -7,11 +7,11 @@ import { formatFlightDate } from '../../lib/content';
 const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
 ---
 
-<BaseLayout title="航班记录管理">
+<AdminLayout title="航班记录管理">
   <div class="container page-shell admin-dashboard">
     <div class="admin-heading">
-      <div><a href="/admin/" class="back-link">← 管理中心</a><p class="eyebrow">FLIGHTS</p><h1>航班记录</h1></div>
-      <div class="admin-heading-actions"><a class="text-button" href="/admin/airports">机场管理</a><a class="text-button" href="/travel/flights/" target="_blank">查看页面 ↗</a></div>
+      <div><p class="eyebrow">FLIGHTS</p><h1>航班记录</h1></div>
+      <div class="admin-heading-actions"><a class="text-button" href="/flights/" target="_blank">查看旅行足迹 ↗</a></div>
     </div>
 
     <section class="flight-import-panel">
@@ -59,7 +59,7 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
       <div class="admin-trip-list">
         {flights.map((flight) => (
           <div class="admin-trip-row">
-            <a href={`/travel/flights/${flight.id}/`} target="_blank">
+            <a href={`/flights/${flight.id}/`} target="_blank">
               <div><strong>{flight.flightNumber || '航班待确认'} · {flight.fromAirport.code} → {flight.toAirport.code}</strong><span>{formatFlightDate(flight.date, flight.datePrecision)} · {flight.airlineName ?? flight.airlineCode ?? '未记录航司'}</span></div>
               <span>查看 ↗</span>
             </a>
@@ -70,7 +70,7 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
       </div>
     </section>
   </div>
-</BaseLayout>
+</AdminLayout>
 
 <script is:inline define:vars={{ airlineNames }}>
   // @ts-nocheck

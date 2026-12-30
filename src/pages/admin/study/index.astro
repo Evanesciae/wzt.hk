@@ -50,13 +50,11 @@ const link = (id: string, fid: string | null = null, p = 0) =>
 
 <StudyLayout title={course?.name ?? '课程资料'}
   description={course ? undefined : '按课程整理课件与作业。可从 NTULearn 同步，也可新建本地课程上传资料。'}
-  back={course ? '/admin/study' : '/admin/'} backLabel={course ? '课程资料' : '管理中心'}>
+  back={course ? '/admin/study' : undefined}>
   <Fragment slot="actions">
     <form action="/api/admin/study" method="post" data-action="sync">
-      <button type="submit" class="primary-button admin-primary-action">立即同步</button>
+      <button type="submit" class="primary-button admin-primary-action">立即同步文件</button>
     </form>
-    <a class="text-button" href="/admin/study/settings">同步设置</a>
-    <a class="text-button" href="/admin/ntu">学校连接</a>
   </Fragment>
   {!course ? (
     <section>
@@ -119,7 +117,7 @@ const link = (id: string, fid: string | null = null, p = 0) =>
           ))}
           {sources.slice(0, 50).map((item) => (
             <div class="admin-trip-row">
-              <a href={`/admin/study/${encodeURIComponent(item.id)}`}>
+              <a href={`/admin/study/${encodeURIComponent(item.id)}${page ? '?page=' + page : ''}`}>
                 <div>
                   <strong>{item.title}</strong>
                   <span>{item.kind === 'assignment' ? '作业' : '资料'} · {item.size == null ? '未保存文件' : `${Math.ceil(item.size / 1024)} KB`}</span>

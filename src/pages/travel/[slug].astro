@@ -9,7 +9,7 @@ import { getSession } from '../../server/auth';
 
 const slug = Astro.params.slug;
 const entry = slug ? await getTrip(slug) : undefined;
-if (!entry) return Astro.redirect('/404');
+if (!entry) return Astro.rewrite('/404');
 const date = (value: string) => new Date(`${value}T00:00:00`);
 const overviewHtml = entry.body ? marked.parse(entry.body) : '';
 const admin = await getSession(Astro.cookies);

@@ -1,20 +1,41 @@
 ---
-import BaseLayout from '../../../layouts/BaseLayout.astro';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { listKbNotes } from '../../../server/database';
 import { kbCategories, categoryTitle } from '../../../lib/content';
 
 const notes = await listKbNotes(true);
+const drafts = notes.filter((note) => note.draft);
+const showDrafts = Astro.url.searchParams.get('draft') === '1';
+const visibleNotes = showDrafts ? drafts : notes;
 ---
 
-<BaseLayout title="知识库管理">
+<AdminLayout title="笔记管理">
   <div class="container page-shell admin-dashboard">
-    <div class="admin-heading"><div><p class="eyebrow">ADMIN</p><h1>知识库</h1></div><div class="admin-heading-actions"><button type="button" class="text-button" data-new-note>新建笔记</button><a class="text-button" href="/admin/">← 管理中心</a></div></div>
-    <section><h2>笔记（{notes.length}）</h2><div class="admin-trip-list">{notes.map((note) => (
-      <div class="admin-trip-row">
-        <a href={`/admin/kb/${note.id}`}><div><strong>{note.title}{note.draft && <em class="draft-tag"> 草稿</em>}</strong><span>{categoryTitle(note.category)} · 更新于 {note.updatedAt}</span></div><span>编辑 →</span></a>
-        <button type="button" class="text-button admin-trip-delete" data-delete-note={note.id} data-note-title={note.title}>删除</button>
+    <header class="admin-heading">
+      <div><p class="eyebrow">NOTES</p><h1>笔记</h1></div>
+      <button type="button" class="primary-button admin-primary-action" data-new-note>新建笔记</button>
+    </header>
+    <section>
+      <nav aria-label="筛选笔记">
+        <a href="/admin/kb" class="text-button" aria-current={!showDrafts ? 'page' : undefined}>全部（{notes.length}）</a>
+        <a href="/admin/kb?draft=1" class="text-button" aria-current={showDrafts ? 'page' : undefined}>草稿（{drafts.length}）</a>
+      </nav>
+      <div class="admin-trip-list">
+        {visibleNotes.map((note) => (
+          <div class="admin-trip-row">
+            <a href={`/admin/kb/${note.id}`}>
+              <div>
+                <strong>{note.title}{note.draft && <em class="draft-tag">草稿</em>}</strong>
+                <span>{categoryTitle(note.category)} · 更新于 {note.updatedAt}</span>
+              </div>
+              <span>编辑 →</span>
+            </a>
+            <button type="button" class="text-button admin-trip-delete" data-delete-note={note.id} data-note-title={note.title}>删除</button>
+          </div>
+        ))}
       </div>
-    ))}</div></section>
+      {!visibleNotes.length && <p class="admin-empty-state">{showDrafts ? '没有草稿。' : '还没有笔记。'}</p>}
+    </section>
   </div>
 
   <dialog class="event-editor-dialog" data-note-dialog>
@@ -30,7 +51,7 @@ const notes = await listKbNotes(true);
       <footer><button type="button" class="text-button" data-dialog-close>取消</button><button type="submit" class="primary-button">创建</button></footer>
     </form>
   </dialog>
-</BaseLayout>
+</AdminLayout>
 
 <script>
   // @ts-nocheck
@@ -41,7 +62,17 @@ const notes = await listKbNotes(true);
   const dialog = document.querySelector('[data-note-dialog]');
   const form = dialog?.querySelector('[data-note-form]');
   const error = dialog?.querySelector('[data-note-error]');
-  document.querySelector('[data-new-note]')?.addEventListener('click', () => { form.reset(); error.hidden = true; dialog.showModal(); });
+  function newNote() {
+    form.reset();
+    error.hidden = true;
+    dialog.showModal();
+  }
+  document.querySelector('[data-new-note]')?.addEventListener('click', newNote);
+  if (new URLSearchParams(location.search).get('new') === 'manual') {
+    newNote();
+    history.replaceState(history.state, '', '/admin/kb');
+  }
+
   form?.addEventListener('submit', async (submitEvent) => {
     submitEvent.preventDefault(); error.hidden = true;
     const data = new FormData(form);
@@ -57,3 +88,8 @@ const notes = await listKbNotes(true);
     if (response.ok) window.location.reload(); else alert('删除失败。');
   }));
 </script>
+
+<style>
+  nav { display: flex; gap: 8px; margin-bottom: 16px; font-size: 14px; }
+  nav a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+</style>

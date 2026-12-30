@@ -1,15 +1,14 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import AdminLayout from '../../layouts/AdminLayout.astro';
 import { listAirports } from '../../server/database';
 
 const airports = await listAirports();
 ---
 
-<BaseLayout title="机场管理">
+<AdminLayout title="机场管理">
   <div class="container page-shell admin-dashboard">
     <div class="admin-heading">
-      <div><a href="/admin/" class="back-link">← 管理中心</a><p class="eyebrow">AIRPORTS</p><h1>机场</h1></div>
-      <div class="admin-heading-actions"><a class="text-button" href="/admin/flights">航班记录 →</a></div>
+      <div><p class="eyebrow">AIRPORTS</p><h1>机场</h1></div>
     </div>
 
     <section class="flight-import-panel">
@@ -47,7 +46,7 @@ const airports = await listAirports();
       </div>
     </section>
   </div>
-</BaseLayout>
+</AdminLayout>
 
 <script>
   // @ts-nocheck

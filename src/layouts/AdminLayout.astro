@@ -1,0 +1,93 @@
+---
+import BaseLayout from './BaseLayout.astro';
+import ThemeToggle from '../components/ThemeToggle.astro';
+
+interface Props { title: string }
+
+const modules = [
+  { href: '/admin', label: '管理' },
+  { href: '/admin/kb', label: '笔记' },
+  { href: '/admin/travel', label: '旅行', tabs: [
+    { href: '/admin/travel', label: '行程' },
+    { href: '/admin/flights', label: '航班' },
+    { href: '/admin/airports', label: '机场' },
+  ] },
+  { href: '/admin/study', label: '学习', tabs: [
+    { href: '/admin/study', label: '课程资料' },
+    { href: '/admin/ntu', label: '公告与日历' },
+    { href: '/admin/study/settings', label: '文件同步' },
+  ] },
+  { href: '/admin/ledger', label: '账本' },
+];
+const path = Astro.url.pathname;
+const matches = ({ href }: { href: string }) => path === href || path.startsWith(href + '/');
+// More specific paths follow their parents, e.g. /admin/study/settings.
+const active = modules.findLast((item) => matches(item) || item.tabs?.some(matches));
+const tab = active?.tabs?.findLast(matches);
+---
+
+<BaseLayout title={Astro.props.title} bare>
+  <meta slot="head" name="robots" content="noindex,nofollow" />
+  <header class="site-header" slot="header">
+    <div class="container admin-bar">
+      <a class="brand-mark" href="/admin" aria-label="wzt.hk 管理中心">W</a>
+      <nav class="admin-modules" aria-label="后台导航">
+        {modules.map((item) => (
+          <a href={item.href} aria-current={item === active ? 'page' : undefined}>{item.label}</a>
+        ))}
+      </nav>
+      <div class="account">
+        <a class="text-button" href="/">看前台</a>
+        <button type="button" class="text-button" data-logout>退出</button>
+        <ThemeToggle />
+      </div>
+    </div>
+  </header>
+  {active?.tabs && (
+    <nav class="container admin-tabs" aria-label={active.label}>
+      {active.tabs.map((item) => (
+        <a href={item.href} aria-current={item === tab ? 'page' : undefined}>{item.label}</a>
+      ))}
+    </nav>
+  )}
+  <div class="admin-content"><slot /></div>
+</BaseLayout>
+
+<script>
+  const logout = document.querySelector<HTMLButtonElement>('[data-logout]');
+  logout?.addEventListener('click', async () => {
+    logout.disabled = true;
+    try {
+      const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+      const response = await fetch('/api/admin/logout', { method: 'POST', headers: { 'x-csrf-token': csrf } });
+      if (!response.ok && response.status !== 401) throw new Error();
+      window.location.replace('/admin/login');
+    } catch {
+      logout.disabled = false;
+      alert('退出失败，请重试。');
+    }
+  });
+</script>
+
+<style>
+  .admin-bar, .account, .admin-modules, .admin-tabs { display: flex; align-items: center; }
+  .admin-bar { min-height: 64px; gap: 24px; }
+  .account { margin-left: auto; font-size: 13px; }
+  .admin-modules, .admin-tabs { gap: 4px; overflow-x: auto; white-space: nowrap; color: var(--text-2); font-size: 14px; }
+  .admin-modules a { padding: 7px 14px; border-radius: 6px; }
+  .admin-modules a:hover { background: var(--bg-soft); color: var(--text); }
+  .admin-modules a[aria-current] { background: var(--bg-hover); color: var(--text); font-weight: 600; }
+  .admin-tabs { gap: 24px; padding-top: 12px; border-bottom: 1px solid var(--line); }
+  .admin-tabs a { padding: 10px 2px; border-bottom: 2px solid transparent; }
+  .admin-tabs a:hover { color: var(--text); }
+  .admin-tabs a[aria-current] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .admin-content :global(.primary-button) { color: var(--bg); }
+  .admin-content :global(.page-shell), .admin-content :global(.admin-editor) { padding-top: 40px; }
+  @media (max-width: 700px) {
+    .admin-bar { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
+    .admin-modules { width: 100%; order: 1; }
+    .admin-modules a { flex: 1; padding-inline: 12px; text-align: center; }
+    .admin-tabs { padding-top: 4px; gap: 16px; }
+    .admin-content :global(.page-shell), .admin-content :global(.admin-editor) { padding-top: 28px; }
+  }
+</style>

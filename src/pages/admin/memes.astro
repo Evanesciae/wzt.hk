@@ -1,14 +1,15 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import AdminLayout from '../../layouts/AdminLayout.astro';
 import { listMemes, memeUrl } from '../../server/memes';
 
 const memes = await listMemes();
 ---
 
-<BaseLayout title="表情包管理">
+<AdminLayout title="表情包管理">
   <div class="container page-shell">
     <header class="admin-heading">
       <div>
+        <a href="/admin" class="back-link">← 管理中心</a>
         <p class="eyebrow">MEMES</p>
         <h1>表情包管理</h1>
         <p class="admin-heading-description">上传、标注和删除表情包，前台见 <a href="https://meme.wzt.hk">表情包画廊</a>。</p>
@@ -126,4 +127,4 @@ const memes = await listMemes();
       }
     });
   </script>
-</BaseLayout>
+</AdminLayout>

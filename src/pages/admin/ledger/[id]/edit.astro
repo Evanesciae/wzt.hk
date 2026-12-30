@@ -1,11 +1,11 @@
 ---
-import BaseLayout from '../../../../layouts/BaseLayout.astro';
+import AdminLayout from '../../../../layouts/AdminLayout.astro';
 import LedgerForm from '../../../../components/LedgerForm.astro';
 import { getDeliverable } from '../../../../server/ledger';
 const item = Astro.params.id && await getDeliverable(Astro.params.id);
 if (!item) return Astro.redirect('/404');
 ---
-<BaseLayout title="编辑记录"><div class="container admin-editor">
+<AdminLayout title="编辑记录"><div class="container admin-editor">
   <header class="admin-editor-header"><div><a class="back-link" href={`/admin/ledger/${item.id}`}>← 返回记录</a><p class="eyebrow">EDIT RECORD</p><h1>编辑记录</h1></div></header>
   <LedgerForm item={item} />
-</div></BaseLayout>
+</div></AdminLayout>

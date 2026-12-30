@@ -1,19 +1,21 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
+import { adminRedirect } from '../../lib/page-redirect';
+import { adminDestination, isPrivateAdminPage } from '../../server/admin-navigation';
 import { adminAuthDisabled, getSession } from '../../server/auth';
 
-const target = Astro.url.searchParams.get('next') ?? '';
-const next = /^\/admin(?:\/[\w.%-]+)*\/?$/.test(target) ? target : '/admin';
-if (adminAuthDisabled() && !/^\/admin\/(?:ntu|house|ledger|study)(?:\/|$)/.test(next)) return Astro.redirect('/admin');
-if (await getSession(Astro.cookies)) return Astro.redirect('/admin');
+const next = adminDestination(Astro.url.searchParams.get('next'));
+if ((adminAuthDisabled() && !isPrivateAdminPage(next)) || await getSession(Astro.cookies)) {
+  return adminRedirect(Astro.request, next);
+}
 ---
 
-<BaseLayout title="管理员登录">
+<BaseLayout title="管理员登录" bare>
   <div class="container admin-login-shell">
     <form class="admin-login-card" data-login-form>
       <p class="eyebrow">WZT.HK ADMIN</p>
       <h1>登录管理端</h1>
-      <p>编辑行程、上传照片和管理时间线。</p>
+      <p>管理笔记、旅行、学习资料和账本。</p>
       <label>用户名<input name="username" autocomplete="username" value="admin" required /></label>
       <label>密码<input name="password" type="password" autocomplete="current-password" required /></label>
       <p class="form-error" data-form-error hidden></p>
@@ -35,7 +37,11 @@ if (await getSession(Astro.cookies)) return Astro.redirect('/admin');
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: data.get('username'), password: data.get('password') }),
     });
-    if (response.ok) window.location.href = next;
+    if (response.ok) {
+      // Browsers carry the original fragment through the login redirect.
+      const settings = next === '/admin/ntu' && location.hash === '#settings';
+      window.location.replace(next + (settings ? '#settings' : ''));
+    }
     else {
       error.textContent = response.status === 429 ? '尝试次数过多，请稍后再试。' : '用户名或密码不正确。';
       error.hidden = false;

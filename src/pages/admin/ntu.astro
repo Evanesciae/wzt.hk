@@ -1,5 +1,5 @@
 ---
-import BaseLayout from '../../layouts/BaseLayout.astro';
+import AdminLayout from '../../layouts/AdminLayout.astro';
 import { NTU_ORIGIN, singapore } from '../../server/ntu/core';
 import { bindings, overview } from '../../server/ntu/service';
 
@@ -9,21 +9,44 @@ const selected = new Set(config.courseIds);
 const names = new Map(courses.map((course) => [course.id, course.name]));
 ---
 
-<BaseLayout title="NTU 学校连接">
-  <meta slot="head" name="robots" content="noindex,nofollow" />
+<AdminLayout title="公告与日历">
   <div class="container page-shell admin-dashboard">
     <header class="admin-heading">
       <div>
         <p class="eyebrow">NTULEARN</p>
-        <h1>学校连接</h1>
-        <p class="admin-heading-description">连接 NTULearn，选择要同步公告与日历的课程。</p>
+        <h1>公告与日历</h1>
+        <p class="admin-heading-description">查看 NTULearn 课程公告和日历事项。</p>
       </div>
       <div class="admin-heading-actions">
-        <a class="text-button" href="/admin/study">课程资料与文件同步</a>
+        <a class="text-button" href="#settings">学校连接与选课</a>
         <a class="text-button" href="/admin/ledger?category=课程">小屋账本 · 课程</a>
-        <a class="text-button" href="/admin/">← 管理中心</a>
       </div>
     </header>
+
+    <section>
+      <div class="admin-section-heading">
+        <h2>最近更新</h2>
+        <button type="button" class="text-button" data-sync
+          disabled={!encryptionReady || !configured.cookie || !selected.size}>立即更新公告</button>
+      </div>
+      <p class="muted">{state?.last_success ? `最近更新于 ${singapore(state.last_success)}（新加坡时间）` : '尚未更新公告。'}</p>
+      {state?.error && <p class="form-error">{state.error}</p>}
+      {state?.warning && <p class="form-error">{state.warning}</p>}
+      {!items.length && <p class="admin-empty-state">同步后可在这里查看课程公告和日历事项。</p>}
+      {items.map((item) => (
+        <article>
+          <h3>{item.title}</h3>
+          <p class="muted">
+            {names.get(item.course_id) ?? item.course_id}
+            {item.due_at && ` · ${singapore(item.due_at)}（新加坡时间）`}
+          </p>
+          <p class="body">{item.body || '请查看学校原文。'}</p>
+          {item.source_url?.startsWith(`${NTU_ORIGIN}/`) && (
+            <a href={item.source_url} target="_blank" rel="noopener noreferrer">学校原页面 ↗</a>
+          )}
+        </article>
+      ))}
+    </section>
 
     <form id="connection" method="post" action="/api/admin/ntu" data-revision={revision}>
       <section id="settings">
@@ -79,34 +102,9 @@ const names = new Map(courses.map((course) => [course.id, course.name]));
         <button type="submit" class="primary-button" disabled={!encryptionReady}>保存学校设置</button>
       </section>
     </form>
-
-    <section>
-      <div class="admin-section-heading">
-        <h2>课程公告与日历</h2>
-        <button type="button" class="text-button" data-sync
-          disabled={!encryptionReady || !configured.cookie || !selected.size}>立即更新公告</button>
-      </div>
-      <p class="muted">{state?.last_success ? `最近更新于 ${singapore(state.last_success)}（新加坡时间）` : '尚未更新公告。'}</p>
-      {state?.error && <p class="form-error">{state.error}</p>}
-      {state?.warning && <p class="form-error">{state.warning}</p>}
-      {!items.length && <p class="admin-empty-state">同步后可在这里查看课程公告和日历事项。</p>}
-      {items.map((item) => (
-        <article>
-          <h3>{item.title}</h3>
-          <p class="muted">
-            {names.get(item.course_id) ?? item.course_id}
-            {item.due_at && ` · ${singapore(item.due_at)}（新加坡时间）`}
-          </p>
-          <p class="body">{item.body || '请查看学校原文。'}</p>
-          {item.source_url?.startsWith(`${NTU_ORIGIN}/`) && (
-            <a href={item.source_url} target="_blank" rel="noopener noreferrer">学校原页面 ↗</a>
-          )}
-        </article>
-      ))}
-    </section>
     <div id="feedback" role="status" aria-live="polite" hidden></div>
   </div>
-</BaseLayout>
+</AdminLayout>
 
 <script>
   const form = document.querySelector<HTMLFormElement>('#connection')!;
@@ -163,7 +161,7 @@ const names = new Map(courses.map((course) => [course.id, course.name]));
 </script>
 
 <style>
-  section { margin-bottom: 40px; scroll-margin-top: 90px; }
+  section { margin-bottom: 40px; scroll-margin-top: 110px; }
   summary { cursor: pointer; font-size: 14px; }
   details, .muted { margin: 8px 0 12px; color: var(--text-2); font-size: 13px; }
   .form-check-inline input { width: auto; flex-shrink: 0; }

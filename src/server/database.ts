@@ -313,6 +313,15 @@ export async function listKbNotes(includeDrafts = false): Promise<KbNote[]> {
   return rows.map(rowToKbNote);
 }
 
+export function listRecentEdits() {
+  return all<{ kind: 'kb' | 'travel'; id: string; title: string; draft: number; updated_at: string }>(
+    `SELECT 'kb' AS kind, id, title, draft, updated_at FROM kb_notes
+     UNION ALL
+     SELECT 'travel' AS kind, id, title, draft, updated_at FROM trips
+     ORDER BY updated_at DESC, kind, id LIMIT 5`,
+  );
+}
+
 export async function getKbNote(id: string, includeDrafts = false): Promise<KbNote | undefined> {
   const row = await first(`SELECT * FROM kb_notes WHERE id = ? ${includeDrafts ? '' : 'AND draft = 0'}`, [id]);
   return row ? rowToKbNote(row) : undefined;

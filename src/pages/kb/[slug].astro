@@ -1,12 +1,12 @@
 ---
 import { Marked } from 'marked';
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import { categoryTitle, formatDate } from '../../lib/content';
+import { categoryHref, categoryTitle, formatDate } from '../../lib/content';
 import { getKbNote } from '../../server/database';
 
 const slug = Astro.params.slug;
 const note = slug ? await getKbNote(slug) : undefined;
-if (!note) return Astro.redirect('/404');
+if (!note) return Astro.rewrite('/404');
 const date = (value: string) => new Date(`${value}T00:00:00`);
 
 type TocItem = {
@@ -50,9 +50,9 @@ const bodyHtml = note.body ? await markdown.parse(note.body) : '';
 
 <BaseLayout title={note.title} description={note.summary}>
   <div class="container article-shell">
-    <a class="back-link" href="/kb/">← 返回知识库</a>
+    <a class="back-link" href="/kb/">← 返回笔记列表</a>
     <header class="article-header">
-      <a class="eyebrow text-link" href={`/kb/category/${note.category}/`}>{categoryTitle(note.category)}</a>
+      <a class="eyebrow text-link" href={categoryHref(note.category)}>{categoryTitle(note.category)}</a>
       <h1>{note.title}</h1>
       <p>{note.summary}</p>
       <div class="article-meta">

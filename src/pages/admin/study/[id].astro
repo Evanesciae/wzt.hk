@@ -45,6 +45,8 @@ const [{ results: versions = [] }, { results: notes = [] }, { results: attempts 
 const current = versions.find((version) => version.id === source.version_id);
 const parent = new URLSearchParams({ course: source.course_id });
 if (source.folder_id) parent.set('folder', source.folder_id);
+const page = Number(Astro.url.searchParams.get('page'));
+if (Number.isInteger(page) && page > 0 && page <= 10_000) parent.set('page', String(page));
 const status: Record<string, string> = {
   pending: '等待处理', running: '正在分析', done: '已完成', failed: '分析失败',
 };
@@ -102,7 +104,7 @@ const busy = job?.status === 'pending' || job?.status === 'running';
       </div>
       {canAnalyze && (ready
         ? <p class="muted">分析时将课件内容发送给智谱生成笔记。提交后请稍后刷新查看结果。</p>
-        : <p class="muted">生成笔记需要选中该校内课程、启用文件同步并配置智谱服务。<a href="/admin/study/settings">查看同步设置</a></p>)}
+        : <p class="muted">生成笔记需要选中该校内课程、启用文件同步并配置智谱服务。<a href="/admin/study/settings">查看文件同步设置</a></p>)}
       {!notes.length && <p class="admin-empty-state">暂无笔记。</p>}
       {notes.map((note) => (
         <article>

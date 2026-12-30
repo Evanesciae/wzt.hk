@@ -1,13 +1,23 @@
 [
   {
-    "id": "wzt-hk",
-    "title": "wzt.hk",
-    "url": "https://wzt.hk",
-    "description": "我的个人网站。",
+    "id": "paste-wzt-hk",
+    "title": "Paste",
+    "url": "https://paste.wzt.hk/",
+    "description": "临时分享文字、代码和文件。",
     "category": "Tools",
     "private": false,
     "pinned": true,
     "order": 1
+  },
+  {
+    "id": "meme-wzt-hk",
+    "title": "表情包",
+    "url": "https://meme.wzt.hk/",
+    "description": "按系列浏览表情包，点图复制。",
+    "category": "Tools",
+    "private": false,
+    "pinned": true,
+    "order": 2
   },
   {
     "id": "wztmail-com",
@@ -17,7 +27,7 @@
     "category": "Tools",
     "private": false,
     "pinned": true,
-    "order": 2
+    "order": 3
   },
   {
     "id": "360-wzt-hk",
@@ -27,6 +37,6 @@
     "category": "Tools",
     "private": false,
     "pinned": true,
-    "order": 3
+    "order": 4
   }
 ]

@@ -1,5 +1,5 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
+import AdminLayout from '../layouts/AdminLayout.astro';
 
 interface Props {
   title: string;
@@ -7,15 +7,14 @@ interface Props {
   back?: string;
   backLabel?: string;
 }
-const { title, description, back = '/admin/study', backLabel = '课程资料' } = Astro.props;
+const { title, description, back, backLabel = '课程资料' } = Astro.props;
 ---
 
-<BaseLayout title={title}>
-  <meta slot="head" name="robots" content="noindex,nofollow" />
+<AdminLayout title={title}>
   <div class="container page-shell admin-dashboard" id="study">
     <header class="admin-heading">
       <div>
-        <a class="back-link" href={back}>← {backLabel}</a>
+        {back && <a class="back-link" href={back}>← {backLabel}</a>}
         <p class="eyebrow">STUDY</p>
         <h1>{title}</h1>
         {description && <p class="admin-heading-description">{description}</p>}
@@ -25,7 +24,7 @@ const { title, description, back = '/admin/study', backLabel = '课程资料' } 
     <slot />
     <p id="study-feedback" role="status" aria-live="polite" hidden></p>
   </div>
-</BaseLayout>
+</AdminLayout>
 
 <script>
   const study = document.querySelector<HTMLElement>('#study')!;

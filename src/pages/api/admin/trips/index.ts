@@ -9,6 +9,10 @@ export const POST: APIRoute = async ({ request }) => {
   let body: Record<string, any>;
   try { body = await request.json(); } catch { return Response.json({ error: 'BAD_REQUEST' }, { status: 400 }); }
   const id = safeSlug(body.id);
+  // These segments already belong to the footprint bookmark and the trip generator.
+  if (id === 'flights' || id === 'generate') {
+    return Response.json({ error: 'RESERVED_TRIP_ID' }, { status: 422 });
+  }
   const datesTbd = Boolean(body.datesTbd);
   if (!id || !body.title?.trim() || !body.destination?.trim() || !statuses.has(body.status)
     || (!datesTbd && (!body.startDate || !body.endDate))) {

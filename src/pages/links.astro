@@ -1,20 +1,22 @@
 ---
-import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PageHeader from '../components/PageHeader.astro';
+import { listPublicLinks } from '../lib/links';
 
-const links = (await getCollection('links')).sort((a, b) => a.data.order - b.data.order);
+const links = await listPublicLinks();
 const categories = [...new Set(links.map((link) => link.data.category))];
 ---
 
 <BaseLayout title="常用链接" description="常用工具、资料与服务入口。">
   <div class="container page-shell">
-    <PageHeader eyebrow="DIRECTORY" title="常用链接" description="常用工具、资料与服务，收在一个不绕路的入口。" count={links.length} />
+    <PageHeader eyebrow="DIRECTORY" title="常用链接" description="常用工具与服务的快捷入口。" count={links.length} />
 
-    <div class="filter-tabs link-filters" aria-label="按分类筛选">
-      <button class="filter-button is-active" type="button" data-link-filter="all">全部</button>
-      {categories.map((category) => <button class="filter-button" type="button" data-link-filter={category}>{category}</button>)}
-    </div>
+    {categories.length > 1 && (
+      <div class="filter-tabs link-filters" aria-label="按分类筛选">
+        <button class="filter-button is-active" type="button" data-link-filter="all">全部</button>
+        {categories.map((category) => <button class="filter-button" type="button" data-link-filter={category}>{category}</button>)}
+      </div>
+    )}
 
     <div class="links-grid" data-links-list>
       {links.map((link) => {
@@ -28,9 +30,8 @@ const categories = [...new Set(links.map((link) => link.data.category))];
             <h2>{link.data.title}</h2>
             <p>{link.data.description}</p>
             <div class="link-meta">
-              <span>{link.data.category}</span>
+              {categories.length > 1 && <span>{link.data.category}</span>}
               <span class="hostname">{hostname}</span>
-              {link.data.private && <span class="private-badge">私人</span>}
             </div>
           </a>
         );

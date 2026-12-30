@@ -1,0 +1,16 @@
+---
+interface Props {
+  current: 'trips' | 'flights';
+}
+
+const { current } = Astro.props;
+---
+
+<nav class="filter-tabs" aria-label="旅行导航">
+  <a class:list={['filter-button', { 'is-active': current === 'trips' }]} href="/travel/" aria-current={current === 'trips' ? 'page' : undefined}>行程</a>
+  <a class:list={['filter-button', { 'is-active': current === 'flights' }]} href="/flights/" aria-current={current === 'flights' ? 'page' : undefined}>足迹</a>
+</nav>
+
+<style>
+  nav { margin-bottom: 28px; }
+</style>

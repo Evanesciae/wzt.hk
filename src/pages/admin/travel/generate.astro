@@ -1,13 +1,11 @@
 ---
-import BaseLayout from '../../../layouts/BaseLayout.astro';
-const csrf = Astro.locals.adminSession?.csrfToken ?? '';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
 ---
 
-<BaseLayout title="AI 生成行程">
-  <meta name="csrf-token" content={csrf} slot="head" />
+<AdminLayout title="AI 生成行程">
   <div class="container admin-editor">
     <header class="admin-editor-header">
-      <div><a href="/admin/" class="back-link">← 管理中心</a><p class="eyebrow">AI TRIP GENERATOR</p><h1>AI 生成行程</h1><p>贴一段提纲，AI 生成结构化行程，预览后一键创建</p></div>
+      <div><a href="/admin/travel" class="back-link">← 行程列表</a><p class="eyebrow">AI TRIP GENERATOR</p><h1>AI 生成行程</h1><p>贴一段提纲，AI 生成结构化行程，预览后一键创建</p></div>
     </header>
 
     <form data-gen-form class="gen-form">
@@ -30,7 +28,7 @@ const csrf = Astro.locals.adminSession?.csrfToken ?? '';
       <button type="button" class="primary-button" data-create>确认创建</button>
     </section>
   </div>
-</BaseLayout>
+</AdminLayout>
 
 <script>
   // @ts-nocheck
@@ -115,6 +113,11 @@ const csrf = Astro.locals.adminSession?.csrfToken ?? '';
       const meta = Object.fromEntries([...metaEl.querySelectorAll('[data-meta]')].map((el) => [el.dataset.meta, el.value]));
       const tripRes = await api('/api/admin/trips', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: slugify(meta.slug), title: meta.title, destination: form.elements.destination.value, status: 'planning', startDate: form.elements.startDate.value, endDate: form.elements.endDate.value, summary: meta.summary }) });
       const tripJson = await tripRes.json().catch(() => ({}));
+      if (tripJson.error === 'RESERVED_TRIP_ID') {
+        createStatus.textContent = '网址标识 flights 和 generate 已保留，请换一个。';
+        createBtn.disabled = false;
+        return;
+      }
       if (!tripRes.ok) throw new Error(tripJson.error ?? tripRes.status);
       const tripId = tripJson.id;
       const dayEls = [...daysEl.querySelectorAll('.gen-day')];

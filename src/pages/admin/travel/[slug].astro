@@ -1,24 +1,22 @@
 ---
 import 'maplibre-gl/dist/maplibre-gl.css';
-import BaseLayout from '../../../layouts/BaseLayout.astro';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { mediaUrl } from '../../../lib/media';
 import { getTrip } from '../../../server/database';
 
 const slug = Astro.params.slug;
 const trip = slug ? await getTrip(slug, true) : undefined;
 if (!trip) return Astro.redirect('/404');
-const csrf = Astro.locals.adminSession?.csrfToken ?? '';
 const typeLabels = { place: '地点', transit: '交通', meal: '餐饮', stay: '住宿', note: '事件' } as const;
 const firstLocation = trip.days.flatMap((day) => day.events).find((event) => event.location)?.location;
 const geoDefault = firstLocation ? [firstLocation.lng, firstLocation.lat] : [114.17, 22.32];
 const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination, status: trip.status, startDate: trip.startDate, endDate: trip.endDate, datesTbd: trip.datesTbd, summary: trip.summary, body: trip.body, pendingItems: trip.pendingItems, draft: trip.draft, featured: trip.featured };
 ---
 
-<BaseLayout title={`编辑 ${trip.title}`}>
-  <meta name="csrf-token" content={csrf} slot="head" />
+<AdminLayout title={`编辑 ${trip.title}`}>
   <div class="container admin-editor" data-trip-id={trip.id} data-trip={JSON.stringify(tripMeta)}>
     <header class="admin-editor-header">
-      <div><a href="/admin/" class="back-link">← 管理中心</a><p class="eyebrow">TRAVEL EDITOR</p><h1>{trip.title}</h1><p>{trip.destination}</p></div>
+      <div><a href="/admin/travel" class="back-link">← 行程列表</a><p class="eyebrow">TRAVEL EDITOR</p><h1>{trip.title}</h1><p>{trip.destination}</p></div>
       <div class="admin-editor-actions">
         <button type="button" class="text-button" data-edit-trip>编辑信息</button>
         <a class="primary-button" href={`/travel/${trip.id}/`} target="_blank">查看公开页面 ↗</a>
@@ -155,7 +153,7 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
       <footer><button type="button" class="text-button" data-dialog-close>取消</button><button type="submit" class="primary-button">保存</button></footer>
     </form>
   </dialog>
-</BaseLayout>
+</AdminLayout>
 
 <script>
   // @ts-nocheck

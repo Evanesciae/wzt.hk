@@ -6,6 +6,10 @@ export function categoryTitle(slug: string) {
   return categories.find((category) => category.slug === slug)?.title ?? slug;
 }
 
+export function categoryHref(slug?: string) {
+  return slug ? `/kb/?cat=${encodeURIComponent(slug)}` : '/kb/';
+}
+
 export const travelStatus = {
   upcoming: '即将出发',
   planning: '待定',

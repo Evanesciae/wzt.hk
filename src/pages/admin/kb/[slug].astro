@@ -1,19 +1,17 @@
 ---
-import BaseLayout from '../../../layouts/BaseLayout.astro';
+import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { getKbNote } from '../../../server/database';
 import { kbCategories } from '../../../lib/content';
 
 const slug = Astro.params.slug;
 const note = slug ? await getKbNote(slug, true) : undefined;
 if (!note) return Astro.redirect('/404');
-const csrf = Astro.locals.adminSession?.csrfToken ?? '';
 ---
 
-<BaseLayout title={`编辑 ${note.title}`}>
-  <meta name="csrf-token" content={csrf} slot="head" />
+<AdminLayout title={`编辑 ${note.title}`}>
   <div class="container admin-editor" data-note-id={note.id}>
     <header class="admin-editor-header">
-      <div><a href="/admin/kb" class="back-link">← 知识库</a><p class="eyebrow">NOTE EDITOR</p><h1>{note.title}</h1><p>{note.updatedAt}</p></div>
+      <div><a href="/admin/kb" class="back-link">← 笔记列表</a><p class="eyebrow">NOTE EDITOR</p><h1>{note.title}</h1><p>{note.updatedAt}</p></div>
       <a class="primary-button" href={`/kb/${note.id}/`} target="_blank">查看公开页面 ↗</a>
     </header>
 
@@ -35,7 +33,7 @@ const csrf = Astro.locals.adminSession?.csrfToken ?? '';
       <div class="admin-editor-actions"><button type="submit" class="primary-button">保存</button></div>
     </form>
   </div>
-</BaseLayout>
+</AdminLayout>
 
 <script>
   // @ts-nocheck

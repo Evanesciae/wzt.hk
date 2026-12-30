@@ -2,24 +2,16 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import PageHeader from '../../components/PageHeader.astro';
 import TravelCard from '../../components/TravelCard.astro';
-import { listFlights, listTrips } from '../../server/database';
+import TravelNav from '../../components/TravelNav.astro';
+import { listTrips } from '../../server/database';
 
-const [trips, flights] = await Promise.all([listTrips(), listFlights()]);
-const airports = new Set(flights.flatMap((flight) => [flight.fromAirport.code, flight.toAirport.code]));
+const trips = await listTrips();
 ---
 
 <BaseLayout title="旅行" description="旅行计划、清单与途中记录。">
   <div class="container page-shell">
+    <TravelNav current="trips" />
     <PageHeader eyebrow="TRAVEL PLANS" title="旅行" count={trips.length} />
-
-    <a class="travel-tool-card" href="/travel/flights/">
-      <div>
-        <p class="eyebrow">TRAVEL FOOTPRINT</p>
-        <h2>旅行足迹</h2>
-        <p>飞机、铁路与自驾路线 · {airports.size} 个机场</p>
-      </div>
-      <span aria-hidden="true">→</span>
-    </a>
 
     <div class="filter-tabs travel-filters" aria-label="按状态筛选">
       <button class="filter-button is-active" type="button" data-status-filter="all">全部</button>
