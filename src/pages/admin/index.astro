@@ -20,14 +20,24 @@ const trips = await listTrips(true);
     </header>
 
     <nav class="admin-module-grid" aria-label="管理功能">
-      <a class="admin-module-card" href="/admin/study">
-        <span class="admin-module-icon" aria-hidden="true">课</span>
-        <span><strong>课程资料</strong><small>课程原件、作业要求与同步记录</small></span>
+      <a class="admin-module-card" href="/admin/ledger">
+        <span class="admin-module-icon" aria-hidden="true">册</span>
+        <span><strong>小屋账本</strong><small>整理 AI 任务与产出</small></span>
+        <span class="admin-module-arrow" aria-hidden="true">→</span>
+      </a>
+      <a class="admin-module-card" href="/admin/house">
+        <span class="admin-module-icon" aria-hidden="true">屋</span>
+        <span><strong>AI 小屋</strong><small>查看小屋的后续计划</small></span>
         <span class="admin-module-arrow" aria-hidden="true">→</span>
       </a>
       <a class="admin-module-card" href="/admin/ntu">
         <span class="admin-module-icon" aria-hidden="true">学</span>
-        <span><strong>学校连接</strong><small>连接学校账号并选择课程</small></span>
+        <span><strong>NTU 学校连接</strong><small>同步 NTULearn 课程公告和日历</small></span>
+        <span class="admin-module-arrow" aria-hidden="true">→</span>
+      </a>
+      <a class="admin-module-card" href="/admin/study">
+        <span class="admin-module-icon" aria-hidden="true">课</span>
+        <span><strong>课程资料</strong><small>管理课件、作业和学习笔记</small></span>
         <span class="admin-module-arrow" aria-hidden="true">→</span>
       </a>
       <a class="admin-module-card" href="/admin/kb">

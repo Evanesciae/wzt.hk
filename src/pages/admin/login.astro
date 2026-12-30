@@ -2,9 +2,10 @@
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { adminAuthDisabled, getSession } from '../../server/auth';
 
-if (adminAuthDisabled()) return Astro.redirect('/admin');
+const target = Astro.url.searchParams.get('next') ?? '';
+const next = /^\/admin(?:\/[\w.%-]+)*\/?$/.test(target) ? target : '/admin';
+if (adminAuthDisabled() && !/^\/admin\/(?:ntu|house|ledger|study)(?:\/|$)/.test(next)) return Astro.redirect('/admin');
 if (await getSession(Astro.cookies)) return Astro.redirect('/admin');
-const next = Astro.url.searchParams.get('next') || '/admin';
 ---
 
 <BaseLayout title="管理员登录">

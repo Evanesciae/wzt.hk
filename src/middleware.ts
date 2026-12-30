@@ -1,17 +1,26 @@
 import { defineMiddleware } from 'astro:middleware';
 import { adminAuthDisabled, getSession, validCsrf, validOrigin } from './server/auth';
 
+const privateHeaders = {
+  'Cache-Control': 'private, no-store, max-age=0',
+  'CDN-Cache-Control': 'no-store',
+  'Cloudflare-CDN-Cache-Control': 'no-store',
+};
+
 export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
+  const isBrowserAgent = /^\/api\/ntu-browser\/?$/.test(path);
+  // The original travel handlers' access policies are unverified. Fail closed.
+  const isTravelApi = /^\/api\/(?:live\/[^/]+|v1\/trips)\/?$/.test(path);
+  const isPrivateApi = isBrowserAgent || isTravelApi || /^\/api\/admin\/(?:ledger|ntu|study)(?:\/|$)/.test(path);
   const nextWithPageCachePolicy = async () => {
     const response = await next();
     // Every page is SSR'd from D1, so no HTML may be edge-cached
     // (the zone caches HTML by default; /media/* keeps its immutable headers).
-    if (!response.headers.get('content-type')?.includes('text/html')) return response;
+    if (!response.headers.get('content-type')?.includes('text/html') && !isPrivateApi) return response;
     const headers = new Headers(response.headers);
-    headers.set('Cache-Control', 'no-store, max-age=0');
-    headers.set('CDN-Cache-Control', 'no-store');
-    headers.set('Cloudflare-CDN-Cache-Control', 'no-store');
+    for (const [name, value] of Object.entries(privateHeaders)) headers.set(name, value);
+    if (!isPrivateApi && !path.startsWith('/admin')) headers.set('Cache-Control', 'no-store, max-age=0');
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
@@ -35,23 +44,26 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (path === '/') return context.rewrite('/memes');
   }
   const isAdminPage = path.startsWith('/admin') && path !== '/admin/login';
-  const isAdminApi = path.startsWith('/api/admin');
+  const isAdminApi = path.startsWith('/api/admin') || isBrowserAgent || isTravelApi;
   const isLoginApi = path === '/api/admin/login';
   if (!isAdminPage && !isAdminApi) return nextWithPageCachePolicy();
-  // NTU credentials require a real session even in local auth-bypass mode.
-  const isNtu = ['/admin/ntu','/api/admin/ntu','/admin/study','/api/admin/study'].some(prefix=>path===prefix||path.startsWith(`${prefix}/`));
-  if (adminAuthDisabled() && !isNtu) return nextWithPageCachePolicy();
+  // These pages and APIs always require a real admin session, even in development.
+  const isPrivate = isPrivateApi || /^\/admin\/(?:ledger|house|ntu|study)(?:\/|$)/.test(path);
+  if (adminAuthDisabled() && !isPrivate) return nextWithPageCachePolicy();
 
   const session = await getSession(context.cookies);
   if (session) context.locals.adminSession = session;
   if (!session && !isLoginApi) {
-    if (isAdminApi) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401, headers: { 'Cache-Control': 'private, no-store', 'CDN-Cache-Control': 'no-store' } });
-    return context.redirect(`/admin/login?next=${encodeURIComponent(path)}`);
+    if (isAdminApi) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401, headers: privateHeaders });
+    return new Response(null, {
+      status: 302,
+      headers: { ...privateHeaders, Location: `/admin/login?next=${encodeURIComponent(path)}` },
+    });
   }
 
   if (isAdminApi && !isLoginApi && !['GET', 'HEAD', 'OPTIONS'].includes(context.request.method)) {
     if (!session || !validOrigin(context.request) || !validCsrf(session, context.request.headers.get('x-csrf-token'))) {
-      return Response.json({ error: 'INVALID_CSRF' }, { status: 403 });
+      return Response.json({ error: 'INVALID_CSRF' }, { status: 403, headers: privateHeaders });
     }
   }
   return nextWithPageCachePolicy();

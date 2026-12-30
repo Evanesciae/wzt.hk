@@ -1,0 +1,231 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+
+if (!Astro.locals.adminSession) return Astro.redirect('/admin/login?next=%2Fadmin%2Fntu%2Fbrowser');
+---
+<BaseLayout title="连接学校账号">
+  <meta slot="head" name="robots" content="noindex,nofollow" />
+  <div class="container page-shell admin-dashboard" id="browser">
+    <header class="admin-heading">
+      <div>
+        <a class="back-link" href="/admin/ntu#settings">← 学校连接与课程选择</a>
+        <p class="eyebrow">NTULEARN</p>
+        <h1>连接学校账号</h1>
+        <p class="admin-heading-description">在服务器的专用浏览器中登录 NTULearn。服务器会保存登录状态供后续同步使用。学校要求重新认证时，请回到这里登录。</p>
+      </div>
+    </header>
+
+    <section aria-label="浏览器连接">
+      <h2 id="browser-status" role="status">正在检查浏览器…</h2>
+      <p id="browser-fallback" hidden>可返回<a href="/admin/ntu#settings">学校连接页</a>手动连接。</p>
+      <p id="browser-host"></p>
+      <div class="controls">
+        <button type="button" id="browser-start" class="primary-button admin-primary-action" disabled>打开登录窗口</button>
+        <button type="button" id="browser-end" disabled>关闭窗口，保留自动维护</button>
+        <button type="button" id="browser-pause" disabled>暂停自动维护</button>
+      </div>
+      <p>登录窗口最多开放 20 分钟。暂停自动维护会关闭窗口，保留已有登录状态。</p>
+    </section>
+
+    <section id="browser-view" aria-label="学校登录窗口" hidden>
+      <p>先点击画面中的输入框，再在下方输入内容并发送。请核对登录页面域名，按学校提示完成手机验证。</p>
+      <p id="browser-waiting">正在等待服务器浏览器传回登录画面…</p>
+      <img id="browser-frame" alt="服务器上的学校登录画面" width="1280" height="900" draggable="false" hidden />
+      <form id="browser-input" autocomplete="off" hidden>
+        <div class="form-grid">
+          <label class="full">向选中的输入框发送内容
+            <input id="browser-text" type="password" autocomplete="new-password" maxlength="2000" required placeholder="账号、密码或验证码" />
+          </label>
+        </div>
+        <div class="controls">
+          <label><input id="browser-reveal" type="checkbox" /> 显示本次输入</label>
+          <button type="submit" class="primary-button admin-primary-action">发送输入</button>
+        </div>
+      </form>
+      <div class="controls">
+        <button type="button" data-browser-key="Tab">下一个输入框</button>
+        <button type="button" data-browser-key="Control+A">全选</button>
+        <button type="button" data-browser-key="Backspace">删除</button>
+        <button type="button" data-browser-key="Enter">回车</button>
+        <button type="button" data-browser-key="Escape">取消弹窗</button>
+        <button type="button" data-browser-scroll="-600">向上滚动</button>
+        <button type="button" data-browser-scroll="600">向下滚动</button>
+        <button type="button" id="browser-home">返回学校首页</button>
+      </div>
+      <p>输入内容会加密暂存，取走后删除，超过 45 秒即失效。画面仅登录后台后可见。</p>
+    </section>
+    <p id="browser-feedback" role="status"></p>
+    <p>显示“已连接”后，可关闭窗口，回到<a href="/admin/ntu#settings">学校连接页</a>读取或选择课程。</p>
+  </div>
+</BaseLayout>
+
+<style>
+  section { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 18px; }
+  p:not(.eyebrow), label { color: var(--text-2); font-size: 14px; overflow-wrap: anywhere; }
+  p a { color: var(--accent); text-decoration: underline; }
+  #browser-frame { width: 100%; height: auto; outline: 1px solid var(--line-strong); border-radius: var(--radius); cursor: crosshair; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 14px; }
+  .primary-button { color: var(--bg); }
+  button:not(.primary-button) { border: 1px solid var(--line-strong); background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 13px; border-radius: 6px; cursor: pointer; }
+  button:not(.primary-button):hover { background: var(--bg-hover); }
+  button:disabled { opacity: .55; cursor: default; }
+</style>
+
+<script>
+  const endpoint = '/api/admin/ntu/browser';
+  const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+  const status = document.querySelector<HTMLElement>('#browser-status')!;
+  const fallback = document.querySelector<HTMLElement>('#browser-fallback')!;
+  const host = document.querySelector<HTMLElement>('#browser-host')!;
+  const view = document.querySelector<HTMLElement>('#browser-view')!;
+  const waiting = document.querySelector<HTMLElement>('#browser-waiting')!;
+  const frame = document.querySelector<HTMLImageElement>('#browser-frame')!;
+  const feedback = document.querySelector<HTMLElement>('#browser-feedback')!;
+  const form = document.querySelector<HTMLFormElement>('#browser-input')!;
+  const input = document.querySelector<HTMLInputElement>('#browser-text')!;
+  const reveal = document.querySelector<HTMLInputElement>('#browser-reveal')!;
+  const start = document.querySelector<HTMLButtonElement>('#browser-start')!;
+  const end = document.querySelector<HTMLButtonElement>('#browser-end')!;
+  const pause = document.querySelector<HTMLButtonElement>('#browser-pause')!;
+  const buttons = document.querySelectorAll<HTMLButtonElement>('#browser button');
+  const messages: Record<string, string> = {
+    paused: '自动维护已暂停',
+    starting: '正在准备学校登录页面',
+    connected: '已连接，登录状态已保存',
+    needs_login: '需要在下方完成学校登录',
+    error: '浏览器暂时遇到问题，请稍后重试或返回学校首页',
+  };
+  let sessionId = '';
+  let busy = false;
+  let frameAt = 0;
+  let frameUrl = '';
+  let timer: number;
+  let poll: AbortController | undefined;
+
+  function clearInput() {
+    input.value = '';
+    reveal.checked = false;
+    input.type = 'password';
+  }
+
+  function clearView() {
+    view.hidden = frame.hidden = form.hidden = true;
+    waiting.hidden = false;
+    frame.removeAttribute('src');
+    if (frameUrl) URL.revokeObjectURL(frameUrl);
+    frameUrl = '';
+    frameAt = 0;
+    clearInput();
+  }
+
+  function stopPolling() {
+    window.clearTimeout(timer);
+    poll?.abort();
+  }
+
+  async function refresh() {
+    stopPolling();
+    if (busy || document.hidden) return;
+    poll = new AbortController();
+    const { signal } = poll;
+    try {
+      const response = await fetch(endpoint, { cache: 'no-store', signal });
+      if (!response.ok) throw new Error(response.status === 401 ? '请重新登录网站后台。' : '暂时无法读取浏览器状态。');
+      const state = await response.json();
+      if (signal.aborted) return;
+      const ready = state.configured && state.online;
+      if (sessionId !== state.session_id || !state.active || !ready) clearView();
+      sessionId = state.session_id;
+      status.textContent = !state.configured ? '服务器浏览器尚未配置完成，暂时无法使用。'
+        : !state.online ? '服务器浏览器离线，暂时无法使用。'
+        : messages[state.status] ?? '等待浏览器';
+      start.disabled = !ready;
+      fallback.hidden = ready;
+      host.textContent = ready && state.host ? `当前页面域名：${state.host}` : '';
+      view.hidden = !ready || !state.active;
+      end.disabled = !state.active;
+      pause.disabled = !state.enabled;
+      if (!view.hidden && state.frame_at && frameAt !== state.frame_at) {
+        const image = await fetch(`${endpoint}?frame=${encodeURIComponent(sessionId)}&v=${state.frame_at}`, { cache: 'no-store', signal });
+        if (!image.ok) {
+          clearView();
+          return;
+        }
+        const blob = await image.blob();
+        if (signal.aborted) return;
+        if (frameUrl) URL.revokeObjectURL(frameUrl);
+        frameUrl = URL.createObjectURL(blob);
+        frame.src = frameUrl;
+        waiting.hidden = true;
+        frame.hidden = form.hidden = false;
+        frameAt = state.frame_at;
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      clearView();
+      host.textContent = '';
+      start.disabled = true;
+      fallback.hidden = false;
+      status.textContent = error instanceof Error ? error.message : '网络连接失败。';
+    } finally {
+      if (!signal.aborted) timer = window.setTimeout(refresh, view.hidden ? 10_000 : 2000);
+    }
+  }
+
+  async function send(action: string, command?: object) {
+    if (busy) return;
+    busy = true;
+    stopPolling();
+    buttons.forEach(button => button.disabled = true);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ action, sessionId, command }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? '操作失败。');
+      feedback.textContent = action === 'input' ? '操作已发送，等待画面更新。' : '设置已更新。';
+      if (action !== 'input') clearView();
+    } catch (error) {
+      feedback.textContent = error instanceof Error ? error.message : '连接失败，请重试。';
+    } finally {
+      busy = false;
+      buttons.forEach(button => button.disabled = false);
+      start.disabled = end.disabled = pause.disabled = true;
+      await refresh();
+    }
+  }
+
+  start.addEventListener('click', () => send('start'));
+  end.addEventListener('click', () => send('end'));
+  pause.addEventListener('click', () => send('pause'));
+  frame.addEventListener('click', event => {
+    const rect = frame.getBoundingClientRect();
+    void send('input', {
+      type: 'click',
+      x: Math.min(1279, Math.floor((event.clientX - rect.left) * 1280 / rect.width)),
+      y: Math.min(899, Math.floor((event.clientY - rect.top) * 900 / rect.height)),
+    });
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (busy || form.hidden || !input.value) return;
+    const text = input.value;
+    clearInput();
+    void send('input', { type: 'text', text });
+  });
+  reveal.addEventListener('change', () => input.type = reveal.checked ? 'text' : 'password');
+  document.querySelectorAll<HTMLButtonElement>('[data-browser-key]').forEach(button =>
+    button.addEventListener('click', () => send('input', { type: 'key', key: button.dataset.browserKey })));
+  document.querySelectorAll<HTMLButtonElement>('[data-browser-scroll]').forEach(button =>
+    button.addEventListener('click', () => send('input', { type: 'scroll', y: Number(button.dataset.browserScroll) })));
+  document.querySelector('#browser-home')!.addEventListener('click', () => send('input', { type: 'home' }));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopPolling();
+      clearView();
+    } else void refresh();
+  });
+  void refresh();
+</script>

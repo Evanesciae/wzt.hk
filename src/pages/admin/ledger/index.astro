@@ -1,0 +1,55 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { categories, statuses, listDeliverables } from '../../../server/ledger';
+const items = await listDeliverables();
+const initialCategory = Astro.url.searchParams.get('category');
+---
+<BaseLayout title="小屋账本">
+  <div class="container page-shell admin-dashboard">
+    <div class="admin-heading">
+      <div><p class="eyebrow">AI HOUSE</p><h1>小屋账本</h1><p class="admin-heading-description">把任务、结论与产出留在这里。</p></div>
+      <div class="admin-heading-actions">
+        <a class="primary-button" href="/admin/ledger/new">新建记录</a>
+        <a class="text-button" href="/admin/ntu">NTU 学校连接</a>
+        <a class="text-button" href="/admin/">← 管理中心</a>
+      </div>
+    </div>
+    <div class="form-grid ledger-filters">
+      <label>搜索标题<input type="search" placeholder="输入标题关键词" data-search /></label>
+      <label>状态<select data-status><option value="">全部状态</option>{statuses.map((s) => <option value={s}>{s}</option>)}</select></label>
+      <label>分类<select data-category><option value="">全部分类</option>{categories.map((c) => <option value={c} selected={c === initialCategory}>{c}</option>)}</select></label>
+    </div>
+    <section><h2>记录（<span data-count>{items.length}</span>）</h2><div class="admin-trip-list">
+      {items.map((item) => <div class="admin-trip-row" data-item data-title={item.title} data-status={item.status} data-category={item.category}>
+        <a href={`/admin/ledger/${item.id}`}><div><strong>{item.title}</strong><span>{item.status} · {item.category} · {item.executor}</span><span>{item.summary}</span></div><span>查看 →</span></a>
+      </div>)}
+    </div><p class="admin-empty-state" data-empty hidden>没有找到匹配的记录。</p></section>
+  </div>
+</BaseLayout>
+<script>
+  const search = document.querySelector<HTMLInputElement>('[data-search]');
+  const status = document.querySelector<HTMLSelectElement>('[data-status]');
+  const category = document.querySelector<HTMLSelectElement>('[data-category]');
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-item]')];
+  const update = () => {
+    const query = (search?.value ?? '').trim().normalize('NFKC').toLocaleLowerCase();
+    let count = 0;
+    for (const row of rows) {
+      const match = (row.dataset.title ?? '').normalize('NFKC').toLocaleLowerCase().includes(query)
+        && (!status?.value || row.dataset.status === status.value)
+        && (!category?.value || row.dataset.category === category.value);
+      row.hidden = !match;
+      if (match) count++;
+    }
+    const counter = document.querySelector('[data-count]');
+    if (counter) counter.textContent = String(count);
+    const empty = document.querySelector<HTMLElement>('[data-empty]');
+    if (empty) empty.hidden = count > 0;
+  };
+  search?.addEventListener('input', update); status?.addEventListener('change', update); category?.addEventListener('change', update); update();
+</script>
+<style>
+  .ledger-filters { grid-template-columns: 2fr 1fr 1fr; margin-bottom: 32px; }
+  [data-item][hidden] { display: none; }
+  @media (max-width: 700px) { .ledger-filters { grid-template-columns: 1fr; } }
+</style>

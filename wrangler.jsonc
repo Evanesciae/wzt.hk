@@ -2,7 +2,9 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "wzt-hk-preview",
   "main": "./src/worker.ts",
-  "triggers": { "crons": ["*/15 * * * *"] },
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
   "compatibility_date": "2026-07-29",
   "compatibility_flags": ["nodejs_compat"],
   "assets": {

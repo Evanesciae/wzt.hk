@@ -1,66 +1,179 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
-import {env} from 'cloudflare:workers';
-import {overview,type NtuEnv} from '../../server/ntu/service';
-import {singapore} from '../../server/ntu/core';
-import '../../styles/study.css';
-if(!Astro.locals.adminSession)return Astro.redirect('/admin/login?next=%2Fadmin%2Fntu');
-const data=await overview(env as unknown as NtuEnv);
-const {config,configured,courses,items}=data;
-const selected=new Set(config.courseIds);
-const names=new Map(courses.map(c=>[c.id,c.name]));
-const state=data.state as {last_success:string|null;error:string|null};
+import { NTU_ORIGIN, singapore } from '../../server/ntu/core';
+import { bindings, overview } from '../../server/ntu/service';
+
+if (!Astro.locals.adminSession) return Astro.redirect('/admin/login?next=%2Fadmin%2Fntu');
+const { config, configured, courses, items, state, revision, encryptionReady } = await overview(bindings());
+const selected = new Set(config.courseIds);
+const names = new Map(courses.map((course) => [course.id, course.name]));
 ---
-<BaseLayout title="学校连接">
+
+<BaseLayout title="NTU 学校连接">
   <meta slot="head" name="robots" content="noindex,nofollow" />
-  <div class="study-shell">
-    <nav><a class="button" href="/admin/study">← 课程资料</a></nav>
-    <header><h1>学校连接 <span class="badge">私人</span></h1><p class="muted">连接 NTULearn，选择需要保存的课程。课件和公告集中在这里，供后续 Muse 使用。</p></header>
-    <section class="panel" id="settings">
-      <h2>1. 连接学校账号</h2>
-      <p class="muted">{configured.cookie?'已保存学校登录凭据，过期后可在这里更新。':'尚未连接学校账号。'}</p>
-      {!data.encryptionReady&&<p class="error">凭据加密尚未就绪，请暂勿填写。</p>}
-      <form id="connection" data-revision={data.revision}>
-        <label>学校登录 Cookie<input name="cookie" type="password" autocomplete="new-password" maxlength="8000" placeholder={configured.cookie?'已保存 · 留空保持不变':'粘贴 BbRouter 的值'} /></label>
-        <details><summary>如何找到 Cookie？</summary><p class="muted">在 Chrome 登录 NTULearn。Mac 按 Option + Command + I，Windows 按 F12，进入 Application → Cookies → https://ntulearn.ntu.edu.sg，找到 BbRouter，把 Value 粘贴到上方。凭据加密保存，页面不会回显。</p></details>
-        <p><button type="button" data-courses disabled={!data.encryptionReady}>保存并读取课程</button></p>
-        <h2>2. 选择课程</h2>
-        {courses.length?courses.map(c=><label><input type="checkbox" name="courseId" value={c.id} checked={selected.has(c.id)} /> {c.name}<span class="muted"> · {c.code}</span></label>):<p class="muted">连接成功后，课程列表会出现在这里。</p>}
-        <h2>3. 课程公告</h2>
-        <label><input name="enabled" type="checkbox" checked={config.enabled} /> 定时更新网站中的公告与日历事项</label>
-        <label>检查频率<select name="interval">{[30,60,120].map(n=><option value={n} selected={config.interval===n}>每 {n} 分钟</option>)}</select></label>
-        <p class="muted">课件文件的自动下载需要在课程资料页开启。</p>
-        <div class="row"><button type="submit" class="primary" disabled={!data.encryptionReady}>保存学校设置</button><a class="button" href="/admin/study">前往课程文件同步 →</a></div>
-      </form>
-    </section>
-    <section class="panel"><div class="row"><h2>课程公告与日历</h2><button type="button" data-sync disabled={!configured.cookie||!selected.size}>立即更新公告</button></div>
-      <p class="muted">{state.last_success?'最近更新：'+singapore(state.last_success):'尚未更新公告。'}</p>{state.error&&<p class="error">{state.error}</p>}
-      {!items.length&&<p class="muted">同步后在这里查看课程原始公告和日期。</p>}
-      {items.map(item=><article class="entry"><strong>{item.title}</strong><p class="muted">{names.get(item.course_id)??item.course_id}{item.due_at?' · '+singapore(item.due_at):''}</p><p class="body">{item.body||'请查看学校原文。'}</p><a href={item.source_url} target="_blank" rel="noopener noreferrer">学校原页面 ↗</a></article>)}
+  <div class="container page-shell admin-dashboard">
+    <header class="admin-heading">
+      <div>
+        <p class="eyebrow">NTULEARN</p>
+        <h1>学校连接</h1>
+        <p class="admin-heading-description">连接 NTULearn，选择要同步公告与日历的课程。</p>
+      </div>
+      <div class="admin-heading-actions">
+        <a class="text-button" href="/admin/study">课程资料与文件同步</a>
+        <a class="text-button" href="/admin/ledger?category=课程">小屋账本 · 课程</a>
+        <a class="text-button" href="/admin/">← 管理中心</a>
+      </div>
+    </header>
+
+    <form id="connection" method="post" action="/api/admin/ntu" data-revision={revision}>
+      <section id="settings">
+        <div class="admin-section-heading">
+          <h2>连接学校账号</h2>
+          <a class="primary-button admin-primary-action" href="/admin/ntu/browser">打开服务器浏览器登录 →</a>
+        </div>
+        <p class="muted">{configured.cookie
+          ? '已保存学校登录凭据。登录过期后，请重新连接。'
+          : '请先在服务器浏览器中登录学校账号，再回到这里读取课程。'}</p>
+        {!encryptionReady && <p class="form-error">凭据加密尚未就绪，请暂勿填写登录信息。</p>}
+        <details>
+          <summary>手动填写登录凭据</summary>
+          <div class="form-grid">
+            <label class="full">学校登录 Cookie
+              <input type="password" name="cookie" maxlength="8000" autocomplete="new-password"
+                disabled={!encryptionReady} placeholder={configured.cookie ? '留空保留已保存的凭据' : '只填写 BbRouter 的值'} />
+            </label>
+          </div>
+          <p class="muted">在 Chrome 登录 NTULearn，打开开发者工具，在 Application → Cookies → ntulearn.ntu.edu.sg 中找到 BbRouter。只复制它的值。凭据加密保存，页面不会回显。</p>
+        </details>
+        {(config.telegramEnabled || config.aiEnabled) && (
+          <p class="form-error">保存学校设置或重新读取课程会关闭 Telegram 推送和 AI 摘要。</p>
+        )}
+        <button type="submit" class="text-button" data-courses disabled={!encryptionReady}>保存并读取课程</button>
+      </section>
+
+      <section>
+        <h2>选择课程</h2>
+        {courses.length ? (
+          <div class="form-grid">
+            {courses.map((course) => (
+              <label class="form-check-inline">
+                <input type="checkbox" name="courseId" value={course.id} checked={selected.has(course.id)} />
+                <span>{course.name} · {course.code}</span>
+              </label>
+            ))}
+          </div>
+        ) : <p class="muted">读取成功后，可在这里选择要同步的课程。</p>}
+        <div class="form-grid">
+          <label class="form-check-inline">
+            <input type="checkbox" name="enabled" checked={config.enabled} />
+            <span>定时更新公告与日历</span>
+          </label>
+          <label>检查频率
+            <select name="interval">
+              {[30, 60, 120].map((minutes) => (
+                <option value={minutes} selected={config.interval === minutes}>每 {minutes} 分钟</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <button type="submit" class="primary-button" disabled={!encryptionReady}>保存学校设置</button>
+      </section>
+    </form>
+
+    <section>
+      <div class="admin-section-heading">
+        <h2>课程公告与日历</h2>
+        <button type="button" class="text-button" data-sync
+          disabled={!encryptionReady || !configured.cookie || !selected.size}>立即更新公告</button>
+      </div>
+      <p class="muted">{state?.last_success ? `最近更新于 ${singapore(state.last_success)}（新加坡时间）` : '尚未更新公告。'}</p>
+      {state?.error && <p class="form-error">{state.error}</p>}
+      {state?.warning && <p class="form-error">{state.warning}</p>}
+      {!items.length && <p class="admin-empty-state">同步后可在这里查看课程公告和日历事项。</p>}
+      {items.map((item) => (
+        <article>
+          <h3>{item.title}</h3>
+          <p class="muted">
+            {names.get(item.course_id) ?? item.course_id}
+            {item.due_at && ` · ${singapore(item.due_at)}（新加坡时间）`}
+          </p>
+          <p class="body">{item.body || '请查看学校原文。'}</p>
+          {item.source_url?.startsWith(`${NTU_ORIGIN}/`) && (
+            <a href={item.source_url} target="_blank" rel="noopener noreferrer">学校原页面 ↗</a>
+          )}
+        </article>
+      ))}
     </section>
     <div id="feedback" role="status" aria-live="polite" hidden></div>
   </div>
 </BaseLayout>
+
 <script>
-  const form=document.querySelector<HTMLFormElement>('#connection')!;
-  const feedback=document.querySelector<HTMLElement>('#feedback')!;
-  const csrf=document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content??'';
-  let busy=false;
-  async function api(body:Record<string,unknown>){
-    const r=await fetch('/api/admin/ntu',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)});
-    const result=await r.json();if(!r.ok)throw new Error(result.error||'保存失败，请重试。');return result;
+  const form = document.querySelector<HTMLFormElement>('#connection')!;
+  const feedback = document.querySelector<HTMLElement>('#feedback')!;
+  const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+
+  async function post(action: string, values: Record<string, unknown> = {}) {
+    const response = await fetch('/api/admin/ntu', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ action, ...values }),
+    });
+    if (response.status === 401 || response.status === 403) throw new Error('登录已失效，请刷新页面并重新登录。');
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || '操作失败，请重试。');
+    return result;
   }
-  async function save(){
-    const d=new FormData(form);
-    const result=await api({action:'school-save',revision:Number(form.dataset.revision),courseIds:d.getAll('courseId'),cookie:d.get('cookie'),enabled:d.has('enabled'),interval:Number(d.get('interval'))});
-    form.dataset.revision=String(result.revision);
-    (form.elements.namedItem('cookie') as HTMLInputElement).value='';
+
+  async function run(task: () => Promise<void>) {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#connection button:enabled, [data-sync]:enabled');
+    if (!buttons.length) return;
+    buttons.forEach((button) => button.disabled = true);
+    feedback.hidden = false;
+    feedback.textContent = '正在处理…';
+    try {
+      await task();
+      window.location.reload();
+    } catch (error) {
+      feedback.textContent = error instanceof Error ? error.message : '网络连接失败，请重试。';
+      buttons.forEach((button) => button.disabled = false);
+    }
   }
-  async function perform(action:()=>Promise<void>){
-    if(busy)return;busy=true;feedback.hidden=false;feedback.textContent='正在处理…';
-    try{await action();location.reload();}catch(error){feedback.textContent=error instanceof Error?error.message:'网络连接失败，请重试。';}finally{busy=false;}
-  }
-  form.addEventListener('submit',e=>{e.preventDefault();void perform(save);});
-  document.querySelector('[data-courses]')?.addEventListener('click',()=>void perform(async()=>{await save();await api({action:'courses'});}));
-  document.querySelector('[data-sync]')?.addEventListener('click',()=>void perform(async()=>{await api({action:'sync'});}));
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void run(async () => {
+      const fields = new FormData(form);
+      const saved = await post('school-save', {
+        revision: Number(form.dataset.revision),
+        courseIds: fields.getAll('courseId'),
+        cookie: fields.get('cookie'),
+        enabled: fields.has('enabled'),
+        interval: Number(fields.get('interval')),
+      });
+      form.dataset.revision = String(saved.revision);
+      form.querySelector<HTMLInputElement>('[name="cookie"]')!.value = '';
+      if (event.submitter?.hasAttribute('data-courses')) await post('courses');
+    });
+  });
+
+  document.querySelector('[data-sync]')?.addEventListener('click', () => {
+    void run(async () => { await post('sync'); });
+  });
 </script>
+
+<style>
+  section { margin-bottom: 40px; scroll-margin-top: 90px; }
+  summary { cursor: pointer; font-size: 14px; }
+  details, .muted { margin: 8px 0 12px; color: var(--text-2); font-size: 13px; }
+  .form-check-inline input { width: auto; flex-shrink: 0; }
+  .form-check-inline, article { overflow-wrap: anywhere; }
+  .primary-button { border: 0; cursor: pointer; color: var(--bg); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  [data-courses], [data-sync] { border: 1px solid var(--line-strong); font-size: 13px; }
+  article { padding: 20px 0; border-top: 1px solid var(--line); }
+  article h3 { margin: 0; font-size: 16px; }
+  article a { color: var(--accent); font-size: 13px; }
+  .body, .form-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #feedback { position: sticky; bottom: 16px; padding: 12px 16px; border-radius: var(--radius); background: var(--text); color: var(--bg); }
+</style>

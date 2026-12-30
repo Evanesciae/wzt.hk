@@ -198,10 +198,47 @@ function flightDistanceKm(from: Airport, to: Airport) {
   return Math.round(radius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 
-function flightDurationMinutes(start?: string, end?: string) {
+// Flight times are stored as local wall-clock strings ("2026-12-08T12:15")
+// with no offset, so a naive subtraction is wrong across timezones
+// (e.g. Perth -> Sydney would read 7h24m instead of 4h24m). Convert each
+// wall time to a UTC instant using its airport's timezone first.
+function zonedWallTimeToUtc(local: string, timeZone?: string): number {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local);
+  if (!match || !timeZone) return new Date(local).getTime();
+  const wallAsUtc = Date.UTC(
+    Number(match[1]), Number(match[2]) - 1, Number(match[3]),
+    Number(match[4]), Number(match[5]),
+  );
+  try {
+    const format = new Intl.DateTimeFormat('en-US', {
+      timeZone, hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    // Iterate: guess the UTC instant, measure the zone offset there, correct.
+    let utc = wallAsUtc;
+    for (let i = 0; i < 2; i += 1) {
+      const parts = Object.fromEntries(
+        format.formatToParts(new Date(utc)).map((part) => [part.type, part.value]),
+      );
+      const zonedAsUtc = Date.UTC(
+        Number(parts.year), Number(parts.month) - 1, Number(parts.day),
+        Number(parts.hour), Number(parts.minute), Number(parts.second),
+      );
+      utc = wallAsUtc - (zonedAsUtc - utc);
+    }
+    return utc;
+  } catch {
+    return new Date(local).getTime();
+  }
+}
+
+function flightDurationMinutes(
+  start?: string, end?: string, fromTimeZone?: string, toTimeZone?: string,
+) {
   if (!start || !end) return undefined;
-  const from = new Date(start).getTime();
-  const to = new Date(end).getTime();
+  const from = zonedWallTimeToUtc(start, fromTimeZone);
+  const to = zonedWallTimeToUtc(end, toTimeZone);
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return undefined;
   return Math.round((to - from) / 60000);
 }
@@ -213,7 +250,11 @@ export async function upsertFlight(input: FlightInput) {
   const to = input.toAirport.code ? input.toAirport : fallbackAirport(input.toAirport.code);
   const distance = input.distanceKm ?? flightDistanceKm(from, to);
   const duration = input.durationMinutes
-    ?? flightDurationMinutes(input.actualDeparture ?? input.scheduledDeparture, input.actualArrival ?? input.scheduledArrival);
+    ?? flightDurationMinutes(
+      input.actualDeparture ?? input.scheduledDeparture,
+      input.actualArrival ?? input.scheduledArrival,
+      from.timezone, to.timezone,
+    );
   await database().batch([
     airportStatement(from),
     airportStatement(to),

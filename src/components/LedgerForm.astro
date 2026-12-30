@@ -1,0 +1,41 @@
+---
+import { categories, executors, statuses, type Deliverable } from '../server/ledger';
+interface Props { item?: Deliverable | null }
+const { item } = Astro.props;
+---
+<form data-ledger-form data-id={item?.id ?? ''}>
+  <div class="form-grid">
+    <label class="full">标题<input name="title" required maxlength="120" value={item?.title ?? ''} /></label>
+    <label>分类<select name="category">{categories.map((v) => <option value={v} selected={v === item?.category}>{v}</option>)}</select></label>
+    <label>执行者<select name="executor">{executors.map((v) => <option value={v} selected={v === item?.executor}>{v}</option>)}</select></label>
+    <label>状态<select name="status">{statuses.map((v) => <option value={v} selected={v === item?.status}>{v}</option>)}</select></label>
+    <label class="full">一句话结论<input name="summary" required maxlength="500" value={item?.summary ?? ''} /></label>
+    <label class="full">正文（Markdown）<textarea name="content_md" rows="16" maxlength="200000">{item?.content_md ?? ''}</textarea></label>
+    <label class="full">外部链接（可选）<input name="external_url" type="url" maxlength="2048" placeholder="https://…" value={item?.external_url ?? ''} /></label>
+  </div>
+  <p class="form-error" data-error hidden role="alert"></p>
+  <div class="admin-editor-actions"><button type="submit" class="primary-button">保存</button><a class="text-button" href={item ? `/admin/ledger/${item.id}` : '/admin/ledger'}>取消</a></div>
+</form>
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-ledger-form]');
+  form?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const error = form.querySelector<HTMLElement>('[data-error]');
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (error) error.hidden = true;
+    if (button) button.disabled = true;
+    const id = form.dataset.id;
+    try {
+      const response = await fetch(id ? `/api/admin/ledger/${encodeURIComponent(id)}` : '/api/admin/ledger', {
+        method: id ? 'PATCH' : 'POST',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '' },
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      });
+      if (!response.ok) throw new Error(`保存失败（${response.status}），请检查输入或登录状态。`);
+      const result = await response.json() as { id?: string };
+      window.location.href = `/admin/ledger/${encodeURIComponent(id || result.id || '')}`;
+    } catch (err) {
+      if (error) { error.textContent = err instanceof Error ? err.message : '保存失败，请重试。'; error.hidden = false; }
+    } finally { if (button) button.disabled = false; }
+  });
+</script>
