@@ -101,4 +101,3 @@ CREATE TABLE IF NOT EXISTS study_attempts (
   error TEXT,
   created_at TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS study_attempts_source ON study_attempts(source_id, created_at DESC);
