@@ -1,4 +1,13 @@
-import type {APIRoute} from 'astro';
-import {env} from 'cloudflare:workers';
-import {fileResponse,reply,type StudyEnv} from '../../../../../server/study';
-export const GET:APIRoute=async({params,locals})=>locals.adminSession?fileResponse(env as unknown as StudyEnv,params.id??''):reply({error:'UNAUTHORIZED'},401);
+import type { APIRoute } from 'astro';
+import { failure, reply } from '../../../../../server/ntu/http';
+import { bindings } from '../../../../../server/ntu/service';
+import { fileResponse } from '../../../../../server/study/service';
+
+export const GET: APIRoute = async ({ locals, params }) => {
+  if (!locals.adminSession) return reply({ error: 'UNAUTHORIZED' }, 401);
+  try {
+    return await fileResponse(bindings(), params.id ?? '', 'admin');
+  } catch (error) {
+    return failure(error);
+  }
+};

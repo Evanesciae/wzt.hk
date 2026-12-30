@@ -1,30 +1,132 @@
 ---
-import BaseLayout from '../../../layouts/BaseLayout.astro';
-import {env} from 'cloudflare:workers';
-import {type StudyEnv,type Source} from '../../../server/study';
-import {studyMarkdown} from '../../../server/study-markdown';
-import {singapore} from '../../../server/ntu/core';
-import '../../../styles/study.css';
-import 'katex/dist/katex.min.css';
-if(!Astro.locals.adminSession)return Astro.redirect('/admin/login?next='+encodeURIComponent(Astro.url.pathname));
-const e=env as unknown as StudyEnv;
-const s=await e.DB.prepare('SELECT * FROM study_sources WHERE id=?').bind(Astro.params.id??'').first<Source>();
-if(!s)return new Response('资料不存在',{status:404});
-const versions=(await e.DB.prepare('SELECT * FROM study_versions WHERE source_id=? ORDER BY created_at DESC').bind(s.id).all<Record<string,any>>()).results ?? [];
-const notes=(await e.DB.prepare('SELECT * FROM study_notes WHERE source_id=? ORDER BY created_at DESC').bind(s.id).all<Record<string,any>>()).results ?? [];
-const current=notes.find(n=>n.version_id===s.version_id);
+import StudyLayout from '../../../components/StudyLayout.astro';
+import { NTU_ORIGIN, singapore } from '../../../server/ntu/core';
+import { bindings, settings } from '../../../server/ntu/service';
+import { config } from '../../../server/study/service';
+
+if (!Astro.locals.adminSession) return Astro.redirect('/admin/login?next=' + encodeURIComponent(Astro.url.pathname));
+
+interface Source {
+  title: string;
+  course_id: string;
+  course_name: string;
+  folder_id: string | null;
+  kind: string;
+  description: string | null;
+  source_url: string | null;
+  due_at: string | null;
+  updated_at: string;
+  version_id: string | null;
+}
+interface Version { id: string; filename: string; size: number; created_at: string }
+interface Note { version_id: string; content: string; model: string; created_at: string }
+interface Attempt { status: string; error: string | null; created_at: string }
+
+const env = bindings();
+const id = Astro.params.id!;
+const source = await env.DB.prepare(`SELECT s.title,s.course_id,c.name AS course_name,s.folder_id,s.kind,
+  s.description,s.source_url,s.due_at,s.updated_at,s.version_id FROM study_sources s
+  JOIN ntu_courses c ON c.id=s.course_id WHERE s.id=?`).bind(id).first<Source>();
+if (!source) return new Response('资料不存在', { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+
+const [{ results: versions = [] }, { results: notes = [] }, { results: attempts = [] }, job, ntu, study] = await Promise.all([
+  env.DB.prepare(`SELECT id,filename,size,created_at FROM study_versions
+    WHERE source_id=? ORDER BY created_at DESC`).bind(id).all<Version>(),
+  env.DB.prepare(`SELECT version_id,content,model,created_at FROM study_notes
+    WHERE source_id=? ORDER BY created_at DESC`).bind(id).all<Note>(),
+  env.DB.prepare(`SELECT status,error,created_at FROM study_attempts
+    WHERE source_id=? ORDER BY created_at DESC LIMIT 10`).bind(id).all<Attempt>(),
+  env.DB.prepare(`SELECT status FROM automation_jobs WHERE source_id=? AND version_id=?
+    ORDER BY updated_at DESC LIMIT 1`).bind(id, source.version_id).first<{ status: string }>(),
+  settings(env),
+  config(env),
+]);
+
+const current = versions.find((version) => version.id === source.version_id);
+const parent = new URLSearchParams({ course: source.course_id });
+if (source.folder_id) parent.set('folder', source.folder_id);
+const status: Record<string, string> = {
+  pending: '等待处理', running: '正在分析', done: '已完成', failed: '分析失败',
+};
+const canAnalyze = current && /\.(pdf|pptx|txt|md)$/i.test(current.filename) && source.kind !== 'assignment';
+const ready = !!study.enabled && ntu.configured.glmKey && ntu.config.courseIds.includes(source.course_id);
+const busy = job?.status === 'pending' || job?.status === 'running';
 ---
-<BaseLayout title={s.title} bare brandHref="/admin">
-  <meta slot="head" name="robots" content="noindex,nofollow" />
-  <main class="study-shell"><nav><a href="/admin/study">← 课程资料</a><a href={s.source_url} target="_blank" rel="noopener noreferrer">学校原页面 ↗</a></nav>
-    <header><span class="badge">私人</span><h1>{s.title}</h1><p class="muted">{s.kind==='assignment'?'Assignment':'课程资料'} · 最近更新 {singapore(s.updated_at)}</p></header>
-    {s.due_at&&<section class="panel"><strong>截止：{singapore(s.due_at)}</strong><p><a class="button" href={`/api/admin/study/calendar/${s.id}`}>下载日历事项</a></p><p class="muted">下载后可导入你的日历。</p></section>}
-    <section class="panel"><h2>原文件</h2><div class="row">{s.version_id?<a class="button" href={`/api/admin/study/files/${s.version_id}`}>下载当前原件</a>:<p>原件尚未下载完成，请查看同步记录。</p>}</div><p class="muted">课程原件保存在这里，后续可交给 Muse 阅读、预习或处理作业。</p>
-      {s.body&&<details><summary>课程页面说明</summary><p class="body">{s.body}</p></details>}
+
+<StudyLayout title={source.title} back={`/admin/study?${parent}`} backLabel={source.course_name}
+  description={`${source.kind === 'assignment' ? '作业' : '课程资料'} · 更新于 ${singapore(source.updated_at)}（新加坡时间）`}>
+  <Fragment slot="actions">
+    {current && <a class="primary-button admin-primary-action" href={`/api/admin/study/files/${encodeURIComponent(current.id)}`}>下载当前版本</a>}
+    {source.source_url?.startsWith(`${NTU_ORIGIN}/`) &&
+      <a class="text-button" href={source.source_url} target="_blank" rel="noopener noreferrer">查看学校原文 ↗</a>}
+  </Fragment>
+
+  {(source.due_at || source.description) && (
+    <section>
+      {source.due_at && (
+        <div class="admin-section-heading">
+          <h2>截止于 {singapore(source.due_at)}（新加坡时间）</h2>
+          <a class="text-button" href={`/api/admin/study/calendar/${encodeURIComponent(id)}`}>下载日历提醒</a>
+        </div>
+      )}
+      {source.description && <p class="body">{source.description}</p>}
     </section>
-    {current&&<article class="note" set:html={studyMarkdown(current.markdown)} />}
-    <details class="panel"><summary>原件版本与历史笔记</summary>{versions.map(v=><div class="entry"><a href={`/api/admin/study/files/${v.id}`}>{v.filename}</a><p class="muted">{singapore(v.created_at)} · {(v.size/1024).toFixed(0)} KB · {v.id===s.version_id?'当前版本':'历史版本'}</p>{notes.filter(n=>n.version_id===v.id&&n.id!==current?.id).map(n=><details><summary>{n.model} · {singapore(n.created_at)} 的笔记</summary><article class="note" set:html={studyMarkdown(n.markdown)} /></details>)}</div>)}</details>
-    <div id="feedback" role="status" hidden></div>
-  </main>
-</BaseLayout>
-<script>import '../../../scripts/study';</script>
+  )}
+  <section>
+    <h2>文件版本</h2>
+    {!versions.length && <p class="admin-empty-state">暂未保存文件。</p>}
+    <div class="admin-trip-list">
+      {versions.map((version) => (
+        <div class="admin-trip-row">
+          <a href={`/api/admin/study/files/${encodeURIComponent(version.id)}`}>
+            <div>
+              <strong>{version.filename}</strong>
+              <span>{version.id === current?.id && '当前版本 · '}{Math.ceil(version.size / 1024)} KB · {singapore(version.created_at)}</span>
+            </div>
+            <span>下载 ↓</span>
+          </a>
+        </div>
+      ))}
+    </div>
+  </section>
+  {(canAnalyze || notes.length > 0 || attempts.length > 0) && (
+    <section>
+      <div class="admin-section-heading">
+        <h2>学习笔记</h2>
+        {canAnalyze && ready && (
+          <form method="post" action="/api/admin/study" data-action="analyze">
+            <input type="hidden" name="id" value={id} />
+            <button type="submit" class="text-button" disabled={busy}>{busy ? status[job.status] : '分析当前版本'}</button>
+          </form>
+        )}
+      </div>
+      {canAnalyze && (ready
+        ? <p class="muted">分析时将课件内容发送给智谱生成笔记。提交后请稍后刷新查看结果。</p>
+        : <p class="muted">生成笔记需要选中该校内课程、启用文件同步并配置智谱服务。<a href="/admin/study/settings">查看同步设置</a></p>)}
+      {!notes.length && <p class="admin-empty-state">暂无笔记。</p>}
+      {notes.map((note) => (
+        <article>
+          <p class="muted">{note.version_id === current?.id ? '当前版本' : '历史版本'} · {note.model} · {singapore(note.created_at)}</p>
+          <div class="body">{note.content}</div>
+        </article>
+      ))}
+      {attempts.length > 0 && (
+        <details>
+          <summary>最近分析记录</summary>
+          {attempts.map((attempt) => (
+            <p class="muted">{singapore(attempt.created_at)} · {status[attempt.status] ?? attempt.status}
+              {attempt.error && <span class="form-error"> · {attempt.error}</span>}
+            </p>
+          ))}
+        </details>
+      )}
+    </section>
+  )}
+</StudyLayout>
+
+<style>
+  article { padding: 12px 0 20px; border-top: 1px solid var(--line); }
+  .body { white-space: pre-wrap; line-height: 1.85; }
+  details { margin-top: 16px; }
+  summary { cursor: pointer; font-size: 14px; }
+</style>

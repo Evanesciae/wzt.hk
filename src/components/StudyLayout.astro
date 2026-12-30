@@ -1,0 +1,98 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+  back?: string;
+  backLabel?: string;
+}
+const { title, description, back = '/admin/study', backLabel = '课程资料' } = Astro.props;
+---
+
+<BaseLayout title={title}>
+  <meta slot="head" name="robots" content="noindex,nofollow" />
+  <div class="container page-shell admin-dashboard" id="study">
+    <header class="admin-heading">
+      <div>
+        <a class="back-link" href={back}>← {backLabel}</a>
+        <p class="eyebrow">STUDY</p>
+        <h1>{title}</h1>
+        {description && <p class="admin-heading-description">{description}</p>}
+      </div>
+      <div class="admin-heading-actions"><slot name="actions" /></div>
+    </header>
+    <slot />
+    <p id="study-feedback" role="status" aria-live="polite" hidden></p>
+  </div>
+</BaseLayout>
+
+<script>
+  const study = document.querySelector<HTMLElement>('#study')!;
+  const feedback = document.querySelector<HTMLElement>('#study-feedback')!;
+  const csrf = document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
+  let busy = false;
+
+  study.addEventListener('submit', async (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.dataset.action) return;
+    event.preventDefault();
+    if (busy) return;
+    const action = form.dataset.action;
+    const fields = new FormData(form);
+    const headers = new Headers({ 'X-CSRF-Token': csrf });
+    let body: string | FormData;
+    if (action === 'upload') {
+      body = fields;
+    } else {
+      headers.set('Content-Type', 'application/json');
+      const values: Record<string, unknown> = Object.fromEntries(fields);
+      if (action === 'save') {
+        values.enabled = fields.has('enabled');
+        values.autoAnalyze = fields.has('autoAnalyze');
+        values.intervalMinutes = Number(fields.get('intervalMinutes'));
+      }
+      for (const key of ['folderId', 'parentId']) if (values[key] === '') values[key] = null;
+      body = JSON.stringify({ action, ...values });
+    }
+
+    busy = true;
+    const buttons = study.querySelectorAll<HTMLButtonElement>('button:enabled');
+    buttons.forEach((button) => button.disabled = true);
+    feedback.hidden = false;
+    feedback.textContent = action === 'upload' ? '正在上传…' : '正在处理…';
+    try {
+      const response = await fetch(form.action, { method: 'POST', headers, body });
+      if ([401, 403].includes(response.status)) throw new Error('登录已失效，请刷新页面后重试。');
+      if (response.status === 413) throw new Error('文件太大，请选择较小的文件。');
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '操作失败，请重试。');
+      feedback.textContent = result.message || '操作成功。';
+      if (action === 'course' && result.id) {
+        window.location.assign('/admin/study?course=' + encodeURIComponent(result.id));
+      } else if (action !== 'sync') {
+        window.location.reload();
+      }
+    } catch (error) {
+      feedback.textContent = error instanceof Error ? error.message : '网络连接失败，请重试。';
+    } finally {
+      busy = false;
+      buttons.forEach((button) => button.disabled = false);
+    }
+  });
+</script>
+
+<style>
+  #study { overflow-wrap: anywhere; }
+  #study :global(section) { margin-bottom: 40px; }
+  #study :global(.muted) { font-size: 13px; color: var(--text-2); }
+  #study :global(.muted a) { color: var(--accent); text-decoration: underline; }
+  #study :global(.primary-button) { color: var(--bg); cursor: pointer; border: 0; }
+  #study :global(.text-button) { font-size: 13px; }
+  #study :global(button.text-button) { border: 1px solid var(--line-strong); }
+  #study :global(button:disabled) { opacity: .5; cursor: not-allowed; }
+  #study :global(.form-grid label) { min-width: 0; }
+  #study :global(.form-grid input[type="checkbox"]) { width: auto; }
+  #study :global(.form-grid select) { max-width: 100%; }
+  #study-feedback { position: sticky; bottom: 16px; padding: 12px 16px; border-radius: var(--radius); background: var(--text); color: var(--bg); }
+</style>

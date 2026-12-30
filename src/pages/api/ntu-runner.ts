@@ -1,31 +1,48 @@
 import type { APIRoute } from 'astro';
-import { env } from 'cloudflare:workers';
-import { runnerAuthorized,runnerConfig,manifest,beginRun,liveRun,finishRun,upsertSource,upload,claim,complete,fileResponse,reply,type StudyEnv } from '../../server/study';
-import {safeError} from '../../server/ntu/core';
-const handle:APIRoute=async({request,url})=>{
-  const e=env as unknown as StudyEnv;
-  if(!await runnerAuthorized(e,request))return reply({error:'UNAUTHORIZED'},401);
+import { authorized, failure, readBody, reply } from '../../server/ntu/http';
+import { bindings } from '../../server/ntu/service';
+import { fileResponse } from '../../server/study/service';
+import {
+  beginRun, claim, complete, finishRun, liveRun, manifest, runnerConfig, upload, upsertSource,
+} from '../../server/study/runner';
+
+// The external runner uses its own identity. An admin browser session alone
+// must never authorize a read of the private runner configuration.
+const handle: APIRoute = async ({ request, url }) => {
+  const env = bindings();
+  if (!await authorized(request, env.NTU_RUNNER_TOKEN)) return reply({ error: 'UNAUTHORIZED' }, 401);
   try {
-    if(request.method==='GET') {
-      if(url.searchParams.has('file'))return fileResponse(e,url.searchParams.get('file')!);
-      if(url.searchParams.has('offset')){const n=Number(url.searchParams.get('offset'));if(!Number.isInteger(n)||n<0||n>100000)return reply({error:'BAD_OFFSET'},400);return reply(await manifest(e,n));}
-      return reply(await runnerConfig(e));
+    if (request.method === 'GET') {
+      const file = url.searchParams.get('file');
+      if (file !== null) return await fileResponse(env, file, 'runner');
+      if (url.searchParams.has('offset')) {
+        const offset = Number(url.searchParams.get('offset'));
+        if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) {
+          return reply({ error: 'BAD_OFFSET' }, 400);
+        }
+        return reply(await manifest(env, offset));
+      }
+      return reply(await runnerConfig(env));
     }
-    if(request.headers.get('content-type')==='application/octet-stream')return reply(await upload(e,request));
-    if(Number(request.headers.get('content-length'))>2000000)return reply({error:'TOO_LARGE'},413);
-    const raw=await request.text();if(raw.length>700000)return reply({error:'TOO_LARGE'},413);
-    const body=JSON.parse(raw);
-    switch(body.action){
-      case 'begin':return reply(await beginRun(e));
-      case 'ping':await liveRun(e,body.runId);break;
-      case 'finish':await finishRun(e,body);break;
-      case 'source':return reply(await upsertSource(e,body));
-      case 'claim':return reply(await claim(e));
-      case 'heartbeat':case 'complete':await complete(e,body);break;
-      default:return reply({error:'UNKNOWN_ACTION'},400);
+    if (request.headers.get('content-type') === 'application/octet-stream') return reply(await upload(env, request));
+    if (Number(request.headers.get('content-length')) > 2_000_000) return reply({ error: 'TOO_LARGE' }, 413);
+    const body = await readBody(request, 700_000);
+    switch (body.action) {
+      case 'begin': return reply(await beginRun(env));
+      case 'ping': await liveRun(env, body.runId); break;
+      case 'finish': await finishRun(env, body); break;
+      case 'source': return reply(await upsertSource(env, body));
+      case 'claim': return reply(await claim(env));
+      case 'heartbeat':
+      case 'complete': await complete(env, body); break;
+      default: return reply({ error: 'UNKNOWN_ACTION' }, 400);
     }
-    return reply({ok:true});
-  }catch(error){return reply({error:safeError(error)},400);}
+    return reply({ ok: true });
+  } catch (error) {
+    const response = failure(error);
+    return response.status === 413 ? reply({ error: 'TOO_LARGE' }, 413) : response;
+  }
 };
-export const GET=handle;
-export const POST=handle;
+
+export const GET = handle;
+export const POST = handle;

@@ -1,0 +1,69 @@
+---
+import StudyLayout from '../../../components/StudyLayout.astro';
+import { singapore } from '../../../server/ntu/core';
+import { bindings, settings } from '../../../server/ntu/service';
+import { dashboard } from '../../../server/study/admin';
+
+if (!Astro.locals.adminSession) return Astro.redirect('/admin/login?next=%2Fadmin%2Fstudy%2Fsettings');
+
+const env = bindings();
+const [{ config: study, runs }, ntu] = await Promise.all([dashboard(env), settings(env)]);
+const ready = ntu.configured.cookie && ntu.config.courseIds.length > 0;
+const status: Record<string, string> = { running: '同步中', done: '已完成', failed: '同步失败', interrupted: '已中断' };
+---
+
+<StudyLayout title="同步设置" description="管理 NTULearn 的课件和作业同步。公告与日历的更新频率在学校连接页单独设置。">
+  <Fragment slot="actions">
+    <form method="post" action="/api/admin/study" data-action="sync">
+      <button type="submit" class="primary-button admin-primary-action" disabled={!ready}>立即同步</button>
+    </form>
+    <a class="text-button" href="/admin/ntu">学校连接</a>
+  </Fragment>
+  <section>
+    <h2>文件同步</h2>
+    <p class="muted">{ready ? `已选择 ${ntu.config.courseIds.length} 门课程。` : '请先连接学校账号并选择要同步的课程。'}
+      文件由服务器上的独立进程获取。首次同步建立课程基线，后续可自动分析新课件。
+    </p>
+    {!!study.sync_requested && <p class="muted">已提交手动同步请求，等待服务器处理。</p>}
+    <form action="/api/admin/study" method="post" data-action="save">
+      <div class="form-grid">
+        <label class="form-check-inline">
+          <input name="enabled" type="checkbox" checked={!!study.enabled} />定时同步课件和作业
+        </label>
+        <label>检查频率
+          <select name="intervalMinutes">
+            {[30, 60, 120].map((n) => <option value={n} selected={study.interval_minutes === n}>每 {n} 分钟</option>)}
+          </select>
+        </label>
+        <label class="form-check-inline">
+          <input name="autoAnalyze" type="checkbox" checked={!!study.auto_analyze} />自动分析新课件
+        </label>
+        <label>分析模型
+          <input name="model" value={study.model} placeholder={`默认使用 ${ntu.config.model}`} maxlength="64" />
+        </label>
+      </div>
+      <p class="muted">开启分析后会将课件内容发送给智谱生成笔记。自动分析支持 PDF、PPTX、TXT 和 Markdown 文件，作业除外。</p>
+      {!ntu.configured.glmKey && <p class="muted">尚未配置智谱服务，暂时无法分析课件。</p>}
+      <button type="submit" class="primary-button">保存设置</button>
+    </form>
+  </section>
+  <section>
+    <h2>最近 10 次同步</h2>
+    <p class="muted">时间均为新加坡时间。</p>
+    {!runs.length && <p class="admin-empty-state">暂无同步记录。</p>}
+    {runs.map((run) => (
+      <article>
+        <strong>{status[run.status] ?? run.status}</strong>
+        <span class="muted">{singapore(run.started_at)}{run.finished_at && ` 至 ${singapore(run.finished_at)}`}</span>
+        {run.summary && <p class="muted">{run.summary}</p>}
+        {run.error && <p class="form-error">{run.error}</p>}
+      </article>
+    ))}
+  </section>
+</StudyLayout>
+
+<style>
+  article { padding-block: 14px; border-top: 1px solid var(--line); }
+  article strong { margin-right: 16px; }
+  article p { margin: 4px 0 0; }
+</style>

@@ -27,6 +27,7 @@ interface R2HTTPMetadata {
 
 interface R2ObjectBody {
   readonly body: ReadableStream<Uint8Array>;
+  readonly size: number;
   readonly httpEtag: string;
   writeHttpMetadata(headers: Headers): void;
 }
@@ -36,7 +37,7 @@ interface R2Bucket {
   put(
     key: string,
     value: ReadableStream<Uint8Array> | ArrayBuffer | Blob | string,
-    options?: { httpMetadata?: R2HTTPMetadata; customMetadata?: Record<string, string> },
+    options?: { httpMetadata?: R2HTTPMetadata; customMetadata?: Record<string, string>; sha256?: ArrayBuffer },
   ): Promise<unknown>;
   delete(keys: string | string[]): Promise<void>;
 }
