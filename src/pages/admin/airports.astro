@@ -1,5 +1,6 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
+import { hasCoordinates } from '../../lib/flight-data';
 import { listAirports } from '../../server/database';
 
 const airports = await listAirports();
@@ -14,14 +15,14 @@ const airports = await listAirports();
     <section class="flight-import-panel">
       <h2 data-airport-form-title>新增机场</h2>
       <form class="flight-manual-form" data-airport-form>
-        <label>机场代码<input name="code" required maxlength="3" placeholder="CTS" /></label>
-        <label>ICAO<input name="icao" maxlength="4" placeholder="RJCC" /></label>
+        <label>机场代码<input name="code" required maxlength="3" pattern="[a-zA-Z0-9]{3}" placeholder="CTS" /></label>
+        <label>ICAO<input name="icao" maxlength="4" pattern="[a-zA-Z0-9]{4}" placeholder="RJCC" /></label>
         <label>名称<input name="name" required placeholder="New Chitose Airport" /></label>
         <label>城市<input name="city" required placeholder="札幌" /></label>
         <label>国家/地区<input name="country" placeholder="日本" /></label>
         <label>时区<input name="timezone" placeholder="Asia/Tokyo" /></label>
-        <label>纬度<input name="lat" type="number" step="any" required placeholder="42.7752" /></label>
-        <label>经度<input name="lng" type="number" step="any" required placeholder="141.6923" /></label>
+        <label>纬度<input name="lat" type="number" min="-90" max="90" step="any" required placeholder="42.7752" /></label>
+        <label>经度<input name="lng" type="number" min="-180" max="180" step="any" required placeholder="141.6923" /></label>
         <div class="full admin-editor-actions">
           <button class="primary-button" type="submit">保存</button>
           <button class="text-button" type="button" data-airport-reset>清空</button>
@@ -35,9 +36,9 @@ const airports = await listAirports();
       <div class="admin-trip-list">
         {airports.map((airport) => (
           <div class="admin-trip-row">
-            <a href={`https://www.google.com/maps/search/?api=1&query=${airport.lat},${airport.lng}`} target="_blank" rel="noreferrer">
-              <div><strong>{airport.code} · {airport.city}</strong><span>{airport.name} · {airport.country || '未填国家/地区'} · {airport.lat.toFixed(4)}, {airport.lng.toFixed(4)}</span></div>
-              <span>地图 ↗</span>
+            <a href={hasCoordinates(airport) ? `https://www.google.com/maps/search/?api=1&query=${airport.lat},${airport.lng}` : undefined} target="_blank" rel="noreferrer">
+              <div><strong>{airport.code} · {airport.city}</strong><span>{airport.name} · {airport.country || '未填国家/地区'} · {hasCoordinates(airport) ? `${airport.lat.toFixed(4)}, ${airport.lng.toFixed(4)}` : '待补坐标'}</span></div>
+              {hasCoordinates(airport) && <span>地图 ↗</span>}
             </a>
             <button type="button" class="text-button" data-edit-airport={JSON.stringify(airport)}>编辑</button>
             <button type="button" class="text-button admin-trip-delete" data-delete-airport={airport.code}>删除</button>
@@ -88,9 +89,22 @@ const airports = await listAirports();
       lat: Number(data.get('lat')),
       lng: Number(data.get('lng')),
     };
+    const existing = [...document.querySelectorAll('[data-edit-airport]')].find(
+      button => JSON.parse(button.dataset.editAirport).code === body.code.trim().toUpperCase()
+    );
+    if (!form.elements.code.disabled && existing) {
+      error.textContent = '机场代码已存在，请从列表中选择编辑。';
+      error.hidden = false;
+      return;
+    }
     const response = await api('/api/admin/airports', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (response.ok) window.location.reload();
-    else { const result = await response.json().catch(() => ({})); error.textContent = `保存失败：${result.error ?? response.status}`; error.hidden = false; }
+    else {
+      const result = await response.json().catch(() => ({}));
+      error.textContent = result.error === 'INVALID_TIMEZONE' ? '请填写有效的时区，例如 Asia/Tokyo。'
+        : result.error === 'INVALID_AIRPORT' ? '请核对机场代码、名称、城市和经纬度。坐标不能同时为 0。' : '保存失败，请重试。';
+      error.hidden = false;
+    }
   });
 
   document.querySelectorAll('[data-delete-airport]').forEach((button) => button.addEventListener('click', async () => {

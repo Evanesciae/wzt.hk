@@ -30,12 +30,16 @@ export const POST: APIRoute = async ({ request }) => {
     return Response.json({ error: 'BAD_REQUEST' }, { status: 400, headers: jsonHeaders });
   }
 
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return Response.json({ error: 'BAD_REQUEST' }, { status: 400, headers: jsonHeaders });
+  }
   const channel = typeof body.channel === 'string' ? body.channel : undefined;
   const content = typeof body.content === 'string' ? body.content.trim() : '';
   const type = typeof body.type === 'string' && validTypes.has(body.type as PasteboardItem['type'])
     ? body.type as PasteboardItem['type']
     : 'text';
-  if (!validPasteboardChannel(channel) || !content || content.length > 20_000) {
+  if (!validPasteboardChannel(channel) || !content || content.length > 20_000
+    || (type === 'link' && !/^https?:\/\/\S+$/i.test(content))) {
     return Response.json({ error: 'INVALID_ITEM' }, { status: 422, headers: jsonHeaders });
   }
 

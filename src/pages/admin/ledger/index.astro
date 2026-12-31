@@ -21,7 +21,7 @@ const initialCategory = Astro.url.searchParams.get('category');
     <section><h2>记录（<span data-count>{items.length}</span>）</h2><div class="admin-trip-list">
       {items.map((item) => <div class="admin-trip-row" data-item data-title={item.title} data-status={item.status} data-category={item.category}>
         <a href={`/admin/ledger/${item.id}`}><div><strong>{item.title}</strong><span>{item.status} · {item.category} · {item.executor}</span><span>{item.summary}</span></div></a>
-        <a class="text-button edit" href={`/admin/ledger/${item.id}/edit`} aria-label={`编辑「${item.title}」`}>编辑 →</a>
+        <a class="text-button edit" href={`/admin/ledger/${item.id}#edit`} aria-label={`编辑「${item.title}」`}>编辑 →</a>
       </div>)}
     </div><p class="admin-empty-state" data-empty hidden>没有找到匹配的记录。</p></section>
   </div>

@@ -11,13 +11,19 @@ const modules = [
     { href: '/admin/travel', label: '行程' },
     { href: '/admin/flights', label: '航班' },
     { href: '/admin/airports', label: '机场' },
+    { href: '/admin/places', label: '地点' },
+    { href: '/admin/stats', label: '统计' },
   ] },
   { href: '/admin/study', label: '学习', tabs: [
     { href: '/admin/study', label: '课程资料' },
     { href: '/admin/ntu', label: '公告与日历' },
     { href: '/admin/study/settings', label: '文件同步' },
   ] },
-  { href: '/admin/ledger', label: '账本' },
+  { href: '/admin/ledger', label: '账本', tabs: [
+    { href: '/admin/ledger', label: '全部记录' },
+    { href: '/admin/tasks', label: '小屋派活' },
+  ] },
+  { href: '/admin/search', label: '搜索' },
 ];
 const path = Astro.url.pathname;
 const matches = ({ href }: { href: string }) => path === href || path.startsWith(href + '/');
@@ -72,7 +78,7 @@ const tab = active?.tabs?.findLast(matches);
 <style>
   .admin-bar, .account, .admin-modules, .admin-tabs { display: flex; align-items: center; }
   .admin-bar { min-height: 64px; gap: 24px; }
-  .account { margin-left: auto; font-size: 13px; }
+  .account { flex: none; margin-left: auto; font-size: 13px; }
   .admin-modules, .admin-tabs { gap: 4px; overflow-x: auto; white-space: nowrap; color: var(--text-2); font-size: 14px; }
   .admin-modules a { padding: 7px 14px; border-radius: 6px; }
   .admin-modules a:hover { background: var(--bg-soft); color: var(--text); }
@@ -86,7 +92,7 @@ const tab = active?.tabs?.findLast(matches);
   @media (max-width: 700px) {
     .admin-bar { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
     .admin-modules { width: 100%; order: 1; }
-    .admin-modules a { flex: 1; padding-inline: 12px; text-align: center; }
+    .admin-modules a { flex: 1; padding-inline: 8px; text-align: center; }
     .admin-tabs { padding-top: 4px; gap: 16px; }
     .admin-content :global(.page-shell), .admin-content :global(.admin-editor) { padding-top: 28px; }
   }

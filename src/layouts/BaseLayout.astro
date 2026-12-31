@@ -1,5 +1,6 @@
 ---
 import '../styles/global.css';
+import SearchDialog from '../components/SearchDialog.astro';
 import ThemeToggle from '../components/ThemeToggle.astro';
 import site from '../data/site.json';
 
@@ -92,7 +93,7 @@ const adminSession = Astro.locals.adminSession;
               </a>
             ))}
             {!bare && (
-              <a class="nav-search" href={siteHref('/#search')} data-search-link aria-label="搜索" title="搜索 (Ctrl / ⌘ K)">
+              <a class="nav-search" href={siteHref('/search/')} data-search-link aria-label="搜索" title="搜索 (Ctrl / ⌘ K)">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                   <circle cx="10.5" cy="10.5" r="7.5" />
                   <path d="m16 16 5 5" />
@@ -110,6 +111,8 @@ const adminSession = Astro.locals.adminSession;
       <slot />
     </main>
 
+    {!bare && brandHref === '/' && currentPath !== '/search/' && <SearchDialog />}
+
     <footer class="site-footer">
       <div class="container footer-inner">
         <span>© {new Date().getFullYear()} {site.owner}</span>
@@ -124,12 +127,14 @@ const adminSession = Astro.locals.adminSession;
     <script>
       const root = document.documentElement;
       const toggle = document.querySelector<HTMLButtonElement>('[data-theme-toggle]');
-      const searchLink = document.querySelector<HTMLAnchorElement>('[data-search-link]');
+      const searchLink = document.querySelector<HTMLAnchorElement>('[data-search-link], .admin-modules a[href="/admin/search"]');
       if (searchLink) {
         window.addEventListener('keydown', (event) => {
           if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
-            searchLink.click();
+            const field = document.querySelector<HTMLInputElement>('input#search[data-global-search]');
+            if (field) { field.focus(); field.select(); }
+            else searchLink.click();
           }
         });
       }

@@ -46,6 +46,9 @@ const visibleNotes = showDrafts ? drafts : notes;
         <label class="full">标题<input name="title" required maxlength="120" /></label>
         <label>分类<select name="category">{kbCategories.map((c) => <option value={c.slug}>{c.title}</option>)}</select></label>
         <label class="full">摘要<input name="summary" required /></label>
+        <label class="full form-check-inline"><input name="draft" type="checkbox" checked /><span>草稿（不公开）</span></label>
+        <label class="form-check-inline"><input name="featured" type="checkbox" /><span>精选</span></label>
+        <label class="form-check-inline"><input name="strict" type="checkbox" /><span>严谨模式（AI 只整理不臆造）</span></label>
       </div>
       <p class="form-error" data-note-error hidden></p>
       <footer><button type="button" class="text-button" data-dialog-close>取消</button><button type="submit" class="primary-button">创建</button></footer>
@@ -76,7 +79,10 @@ const visibleNotes = showDrafts ? drafts : notes;
   form?.addEventListener('submit', async (submitEvent) => {
     submitEvent.preventDefault(); error.hidden = true;
     const data = new FormData(form);
-    const body = { id: data.get('id'), title: data.get('title'), summary: data.get('summary'), category: data.get('category') };
+    const body = {
+      id: data.get('id'), title: data.get('title'), summary: data.get('summary'), category: data.get('category'),
+      draft: form.elements.draft.checked, featured: form.elements.featured.checked, strict: form.elements.strict.checked,
+    };
     const response = await api('/api/admin/kb', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (response.ok) { const result = await response.json(); window.location.href = `/admin/kb/${result.id}`; }
     else { const result = await response.json().catch(() => ({})); error.textContent = `创建失败：${result.error ?? response.status}`; error.hidden = false; }

@@ -1,19 +1,35 @@
 ---
 import AdminLayout from '../../../layouts/AdminLayout.astro';
+import TripGenerator from '../../../components/TripGenerator.astro';
 import { listTrips } from '../../../server/database';
 
+const showGenerator = Astro.url.searchParams.get('new') === 'ai';
 const trips = await listTrips(true);
 ---
 
-<AdminLayout title="行程管理">
+<AdminLayout title={showGenerator ? 'AI 生成行程' : '行程管理'}>
   <div class="container page-shell admin-dashboard">
     <header class="admin-heading">
-      <div><p class="eyebrow">TRAVEL</p><h1>行程</h1></div>
+      <div>
+        <p class="eyebrow">TRAVEL</p>
+        <h1>{showGenerator ? 'AI 生成行程' : '行程'}</h1>
+        {showGenerator && <p class="admin-heading-description">贴入旅行提纲，预览并调整每日安排后确认创建。</p>}
+      </div>
       <div class="admin-heading-actions">
-        <button type="button" class="primary-button admin-primary-action" data-new-trip>新建行程</button>
-        <a class="text-button" href="/admin/travel/generate">AI 生成行程 →</a>
+        {showGenerator ? (
+          <>
+            <a class="text-button" href="/admin/travel">返回行程列表</a>
+            <a class="text-button" href="/admin/travel?new=manual">改为手写</a>
+          </>
+        ) : (
+          <>
+            <button type="button" class="primary-button admin-primary-action" data-new-trip>新建行程</button>
+            <a class="text-button" href="/admin/travel?new=ai">AI 生成行程 →</a>
+          </>
+        )}
       </div>
     </header>
+    {showGenerator && <TripGenerator />}
     <section>
       <h2>全部行程（{trips.length}）</h2>
       <div class="admin-trip-list">
@@ -30,7 +46,7 @@ const trips = await listTrips(true);
           </div>
         ))}
       </div>
-      {trips.length === 0 && <p class="admin-empty-state">还没有行程。点击“新建行程”开始记录。</p>}
+      {trips.length === 0 && <p class="admin-empty-state">还没有行程。</p>}
     </section>
   </div>
 
@@ -46,12 +62,23 @@ const trips = await listTrips(true);
         <label data-trip-date-field>开始日期<input name="startDate" type="date" required /></label>
         <label data-trip-date-field>结束日期<input name="endDate" type="date" required /></label>
         <label class="full">摘要<input name="summary" required /></label>
+        <label class="full form-check-inline"><input name="draft" type="checkbox" checked /><span>草稿（不公开）。取消勾选后，行程和照片将公开，请勿上传敏感原件。</span></label>
+        <label class="form-check-inline"><input name="featured" type="checkbox" /><span>精选</span></label>
       </div>
       <p class="form-error" data-trip-error hidden></p>
-      <footer><button type="button" class="text-button" data-dialog-close>取消</button><button type="submit" class="primary-button">创建</button></footer>
+      <footer>
+        <a class="text-button" href="/admin/travel?new=ai">改用 AI 提纲</a>
+        <button type="button" class="text-button" data-dialog-close>取消</button>
+        <button type="submit" class="primary-button">创建</button>
+      </footer>
     </form>
   </dialog>
 </AdminLayout>
+
+<style>
+  .event-editor-dialog footer { flex-wrap: wrap; align-items: center; }
+  .event-editor-dialog footer a { margin-right: auto; }
+</style>
 
 <script>
   // @ts-nocheck
@@ -86,6 +113,7 @@ const trips = await listTrips(true);
     const data = new FormData(form);
     const body = {
       id: data.get('id'), title: data.get('title'), destination: data.get('destination'), status: data.get('status'),
+      draft: form.elements.draft.checked, featured: form.elements.featured.checked,
       datesTbd: form.elements.datesTbd.checked, startDate: data.get('startDate'), endDate: data.get('endDate'), summary: data.get('summary'),
     };
     const response = await api('/api/admin/trips', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

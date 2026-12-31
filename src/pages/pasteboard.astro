@@ -1,11 +1,14 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+const legacy = Astro.url.hostname === 'wzt.hk';
 ---
 
-<BaseLayout title="粘贴板" description="粘贴板" brandHref="https://wzt.hk">
+<BaseLayout canonicalPath="https://paste.wzt.hk/" title="粘贴板" description="粘贴板" brandHref="https://wzt.hk">
   <div class="container pasteboard-shell">
     <header class="pasteboard-header">
       <h1>粘贴板</h1>
+      {legacy && <p>这是主站旧粘贴板。<a href="https://paste.wzt.hk/" rel="noreferrer">打开新粘贴板 ↗</a>，两边记录各自独立。</p>}
+      <p>此处为共享频道，请勿粘贴密码或私人文件。</p>
     </header>
 
     <section class="composer" aria-label="添加内容">
@@ -36,7 +39,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     <section class="board" aria-labelledby="board-heading">
       <div class="board-header">
         <h2 id="board-heading">历史记录</h2>
-        <span>24 小时后自动删除</span>
+        <span>24 小时后过期</span>
       </div>
 
       <div class="skeleton-list" data-skeleton aria-label="正在载入">
@@ -87,19 +90,11 @@ import BaseLayout from '../layouts/BaseLayout.astro';
         return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
       }
 
-      function cacheKey() {
-        return `pasteboard-cache-${channel.slice(0, 16)}`;
-      }
-
-      function readCache() {
-        try {
-          const cached = JSON.parse(localStorage.getItem(cacheKey()) ?? '[]');
-          if (Array.isArray(cached)) items = cached.slice(0, 100);
-        } catch { /* Ignore a stale local cache. */ }
-      }
-
-      function writeCache() {
-        localStorage.setItem(cacheKey(), JSON.stringify(items.slice(0, 100)));
+      // Avoid replaying expired or removed shared items from browser storage.
+      function expireItems() {
+        const cutoff = Date.now() - 86_400_000;
+        const current = items.filter(item => Date.parse(item.createdAt) > cutoff);
+        if (current.length !== items.length) { items = current; render(); }
       }
 
       function showToast(message: string) {
@@ -225,7 +220,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           const size = document.createElement('span');
           size.textContent = formatSize(item.fileSize);
           content.append(name, size);
-        } else if (item.type === 'link') {
+        } else if (item.type === 'link' && /^https?:\/\/\S+$/i.test(item.content)) {
           content = document.createElement('a');
           content.className = 'card-content link-content';
           (content as HTMLAnchorElement).href = item.content;
@@ -267,7 +262,6 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           const firstLoad = !loaded;
           items = nextItems;
           loaded = true;
-          writeCache();
           if (changed || firstLoad) render();
           else refreshTimes();
         } catch {
@@ -282,7 +276,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
       async function addItem() {
         const content = input.value.trim();
-        if (!content || submit.disabled) return;
+        if (!channel || !content || submit.disabled || submit.classList.contains('is-loading')) return;
+        if (content.length > 20_000) { showToast('内容不能超过 20,000 字符'); return; }
         submit.disabled = true;
         submit.classList.add('is-loading');
         submitLabel.textContent = '正在添加';
@@ -296,9 +291,8 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           const data = await response.json();
           items = [data.item, ...items.filter((item) => item.id !== data.item.id)].slice(0, 100);
           loaded = true;
-          input.value = '';
+          if (input.value.trim() === content) input.value = '';
           input.dispatchEvent(new Event('input'));
-          writeCache();
           render();
           channelEvents?.postMessage('refresh');
           showToast('已添加');
@@ -329,7 +323,6 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           const data = await response.json();
           items = [data.item, ...items.filter((item) => item.id !== data.item.id)].slice(0, 100);
           loaded = true;
-          writeCache();
           render();
           channelEvents?.postMessage('refresh');
           showToast('已上传');
@@ -348,7 +341,6 @@ import BaseLayout from '../layouts/BaseLayout.astro';
           const response = await fetch(`/api/pasteboard/${encodeURIComponent(item.id)}?channel=${channel}`, { method: 'DELETE' });
           if (!response.ok) throw new Error('delete failed');
           items = items.filter((candidate) => candidate.id !== item.id);
-          writeCache();
           render();
           channelEvents?.postMessage('refresh');
           showToast('已删除');
@@ -387,16 +379,18 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       channelEvents?.addEventListener('message', () => syncItems(true));
       window.addEventListener('online', () => syncItems());
       document.addEventListener('visibilitychange', () => {
+        expireItems();
         if (document.visibilityState === 'visible') syncItems(true);
       });
 
       async function start() {
         channel = await hashRoom('wzt.hk:pasteboard:default');
         if (location.hash) history.replaceState(null, '', `${location.pathname}${location.search}`);
-        readCache();
-        if (items.length) render();
-        await syncItems(true);
-        window.setInterval(() => syncItems(true), 5000);
+        await syncItems();
+        window.setInterval(() => {
+          expireItems();
+          if (document.visibilityState === 'visible') syncItems(true);
+        }, 5000);
       }
       start();
   </script>

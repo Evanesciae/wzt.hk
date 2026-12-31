@@ -1,0 +1,66 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import PageHeader from '../../components/PageHeader.astro';
+import KbCard from '../../components/KbCard.astro';
+import { categoryHref, kbCategories } from '../../lib/content';
+import { browseTopics, topicHref, topicKey } from '../../lib/topics';
+import { listKbNotes } from '../../server/database';
+
+const selected = topicKey(Astro.url.searchParams.get('tag') ?? '');
+const notes = await listKbNotes();
+const { current, topics, matches } = browseTopics(notes, selected);
+if (selected && !current) return Astro.rewrite('/404');
+const categories = kbCategories.filter(category => notes.some(note => note.category === category.slug));
+const title = current?.name ?? '笔记主题';
+const description = current ? `有 ${current.count} 篇笔记标记了这个主题。` : '按标签浏览已发布的笔记。';
+---
+
+<BaseLayout title={current ? title + ' · 笔记主题' : title} description={description} canonicalPath={topicHref(selected)}>
+  <div class="container page-shell topics">
+    <a class="back-link" href={current ? '/topics/' : '/kb/'}>← {current ? '全部主题' : '笔记列表'}</a>
+    <PageHeader eyebrow="TOPICS" title={title} description={description} />
+    {topics.length > 0 && (
+      <section>
+        <h2>{current ? '相关主题' : '全部主题'}</h2>
+        {current && <p>数字表示同时包含两个主题的笔记篇数。</p>}
+        <nav aria-label={current ? '相关主题' : '全部主题'}>
+          {topics.map(topic => (
+            <a href={topicHref(topic.key)}>{topic.name}<span>{topic.count} 篇</span></a>
+          ))}
+        </nav>
+      </section>
+    )}
+    {current ? (
+      <section>
+        <h2>主题笔记</h2>
+        <div class="card-grid">
+          {matches.map(note => <KbCard note={note} />)}
+        </div>
+      </section>
+    ) : (
+      <>
+        {!topics.length && <p>{notes.length ? '已发布的笔记还没有标签。' : '还没有已发布的笔记。'}</p>}
+        {categories.length > 0 && (
+          <section>
+            <h2>按分类浏览</h2>
+            <nav aria-label="分类">
+              {categories.map(category => <a href={categoryHref(category.slug)}>{category.title} →</a>)}
+            </nav>
+          </section>
+        )}
+      </>
+    )}
+  </div>
+</BaseLayout>
+
+<style>
+  .topics { overflow-wrap: anywhere; }
+  section { margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--line); }
+  h2 { margin: 0 0 16px; font-size: 18px; }
+  p { margin: 0 0 16px; font-size: 14px; color: var(--text-2); }
+  nav { display: flex; flex-wrap: wrap; gap: 10px; }
+  nav a { display: flex; align-items: center; gap: 12px; max-width: 100%; padding: 9px 13px;
+    border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; }
+  nav a:hover { color: var(--accent); background: var(--accent-soft); }
+  nav span { flex: none; font-size: 12px; color: var(--text-2); }
+</style>

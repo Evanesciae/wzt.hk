@@ -17,7 +17,7 @@ const seriesList = [...seriesCounts.entries()]
   .map(([series]) => series);
 ---
 
-<BaseLayout title="表情包" description="表情包仓库，点图复制。" brandHref="https://wzt.hk" bare>
+<BaseLayout title="表情包" description="表情包仓库，点图复制。" brandHref="https://wzt.hk" canonicalPath="https://meme.wzt.hk/" bare>
   <div class="container page-shell">
     <PageHeader eyebrow="MEMES" title="表情包" description="点图片放大，一键复制。" count={memes.length} />
 
@@ -37,7 +37,7 @@ const seriesList = [...seriesCounts.entries()]
     </div>
 
     {memes.length === 0
-      ? <p class="filter-empty">还没有表情包，去 <a href="/admin/memes">管理页</a> 上传。</p>
+      ? <p class="filter-empty">还没有表情包，去 <a href="https://wzt.hk/admin/memes">管理页</a> 上传。</p>
       : (
         <div class="meme-grid" data-filter-list>
           {memes.map((meme) => (

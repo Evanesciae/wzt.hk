@@ -27,7 +27,7 @@ const tabs = [{ slug: undefined, title: '全部' }, ...kbCategories];
         <span aria-hidden="true">⌕</span>
         <input type="search" placeholder="筛选本页的标题、摘要或标签…" aria-label="筛选本页的标题、摘要或标签" data-kb-filter />
       </label>
-      <nav class="filter-tabs" aria-label="笔记分类">
+      <nav class="filter-tabs" aria-label="笔记分类和主题">
         {tabs.map((tab) => (
           <a
             class:list={['filter-button', { 'is-active': tab.slug === category?.slug }]}
@@ -35,6 +35,7 @@ const tabs = [{ slug: undefined, title: '全部' }, ...kbCategories];
             href={categoryHref(tab.slug)}
           >{tab.title}</a>
         ))}
+        <a class="filter-button topics-link" href="/topics/">按主题浏览 →</a>
       </nav>
     </div>
 
@@ -44,6 +45,11 @@ const tabs = [{ slug: undefined, title: '全部' }, ...kbCategories];
     <p class="filter-empty" data-filter-empty hidden={notes.length > 0}>没有找到匹配的笔记。</p>
   </div>
 </BaseLayout>
+
+<style>
+  .topics-link { color: var(--accent); }
+  .filter-tabs { flex-wrap: wrap; }
+</style>
 
 <script>
   const input = document.querySelector<HTMLInputElement>('[data-kb-filter]');

@@ -1,0 +1,12 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SearchResults from '../../components/SearchResults.astro';
+import { searchPublic } from '../../server/search';
+
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+---
+
+<BaseLayout title="全站搜索" canonicalPath="/search/">
+  <meta slot="head" name="robots" content="noindex" />
+  <SearchResults search={searchPublic} />
+</BaseLayout>

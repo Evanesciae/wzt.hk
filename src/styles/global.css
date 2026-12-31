@@ -664,7 +664,7 @@ html.has-map-expanded, html.has-map-expanded body { overflow: hidden; overscroll
   .trip-facts div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
   .trip-facts div:nth-child(3) { padding-left: 0; }
   .trip-timeline-section { grid-template-columns: 1fr; gap: 45px; }
-  .trip-mobile-tabs { position: sticky; z-index: 14; top: 66px; display: grid; grid-template-columns: repeat(3, 1fr); margin: 18px 0 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(12px); }
+  .trip-mobile-tabs { position: sticky; z-index: 14; top: 66px; display: grid; grid-template-columns: repeat(2, 1fr); margin: 18px 0 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(12px); }
   .trip-mobile-tabs button { padding: 7px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--text-2); cursor: pointer; font-size: 12px; }
   .trip-mobile-tabs button:hover { background: var(--bg-hover); color: var(--text); }
   .trip-map { position: relative; top: auto; grid-row: 1; }
@@ -870,3 +870,33 @@ html.has-map-expanded, html.has-map-expanded body { overflow: hidden; overscroll
 .meme-admin-fields { display: flex; flex-direction: column; gap: 6px; }
 .meme-admin-fields input { width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font-size: 13px; }
 .meme-admin-actions { display: flex; justify-content: space-between; align-items: center; }
+
+/* Keep the timeline target visible below sticky headers and mobile tabs. */
+.timeline-event, .travel-day, .admin-event-wrap, .admin-day, #settings, #timeline { scroll-margin-top: 125px; }
+.admin-event:focus-within .admin-event-actions { opacity: 1; }
+.admin-event-content, .timeline-column, .event-body, .admin-trip-row > a > div,
+.form-grid > *, .flight-manual-form > *, .gen-meta > *, .gen-day-head > * { min-width: 0; }
+.prose, .admin-event-content, .admin-day-header, .article-header, .admin-editor-header,
+.admin-trip-row, .recent-item, .event-body, .content-card, .trip-facts { overflow-wrap: anywhere; }
+.gen-day-head input[type="checkbox"], .gen-event input[type="checkbox"], .form-grid input[type="checkbox"],
+.flight-manual-form input[type="checkbox"] { flex: none; width: auto; min-width: 0; }
+.form-checks, .admin-event-meta, .admin-editor-actions, .admin-event-actions { flex-wrap: wrap; }
+@media (hover: none) {
+  .admin-event-actions { opacity: 1; }
+}
+@media (max-width: 700px) {
+  .admin-day > header { flex-wrap: wrap; gap: 10px; }
+  .admin-day-header > div:first-of-type { flex: 1; min-width: 0; }
+  .admin-day-actions { flex-wrap: wrap; }
+  .admin-trip-row > a { gap: 8px; }
+  .admin-trip-row > a > span { white-space: nowrap; }
+  .admin-editor-actions { max-width: 100%; }
+  .event-editor-dialog form { padding: 18px; }
+  .admin-editor-actions .text-button, .admin-trip-row .text-button { padding-inline: 8px; }
+  .form-grid, .gen-meta, .flight-manual-form { grid-template-columns: minmax(0, 1fr); }
+  .prose table { display: block; overflow-x: auto; }
+  .form-grid input, .form-grid textarea, .form-grid select,
+  .search-field input, .admin-login-card input, .flight-manual-form :is(input,textarea,select) {
+    min-width: 0; max-width: 100%; font-size: 16px;
+  }
+}

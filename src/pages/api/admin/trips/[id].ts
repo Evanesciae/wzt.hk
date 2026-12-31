@@ -1,29 +1,18 @@
 import type { APIRoute } from 'astro';
-import { deleteTrip, listTripPhotoIds, updateTrip } from '../../../../server/database';
+import { getTripMetadata, deleteTrip, listTripPhotoIds, updateTrip } from '../../../../server/database';
 import { deletePhotoFiles } from '../../../../server/media';
-import type { TripStatus } from '../../../../server/types';
-
-const statuses = new Set<TripStatus>(['upcoming', 'planning', 'archived']);
+import { contentFields, tripInput } from '../../../../server/content-input';
 
 export const PATCH: APIRoute = async ({ params, request }) => {
+  const fields = await contentFields(request);
+  if (!fields) return Response.json({ error: 'BAD_REQUEST' }, { status: 400 });
   const id = params.id;
-  if (!id) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
-  let body: Record<string, any>;
-  try { body = await request.json(); } catch { return Response.json({ error: 'BAD_REQUEST' }, { status: 400 }); }
-  const datesTbd = Boolean(body.datesTbd);
-  if (!body.title?.trim() || !body.destination?.trim() || !statuses.has(body.status)
-    || (!datesTbd && (!body.startDate || !body.endDate))) {
-    return Response.json({ error: 'INVALID_TRIP' }, { status: 422 });
-  }
-  const pendingItems = Array.isArray(body.pendingItems) ? body.pendingItems.filter((item): item is string => typeof item === 'string') : [];
+  const current = id && await getTripMetadata(id);
+  if (!id || !current) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+  const input = tripInput(fields, current);
+  if (!input) return Response.json({ error: 'INVALID_TRIP' }, { status: 422 });
   try {
-    await updateTrip(id, {
-      title: String(body.title).trim(), destination: String(body.destination).trim(), status: body.status,
-      startDate: datesTbd ? undefined : String(body.startDate),
-      endDate: datesTbd ? undefined : String(body.endDate),
-      datesTbd, summary: String(body.summary ?? ''),
-      pendingItems, body: typeof body.body === 'string' ? body.body : '', draft: Boolean(body.draft), featured: Boolean(body.featured),
-    });
+    await updateTrip(id, input);
     return Response.json({ ok: true });
   } catch (error) {
     console.error(error);

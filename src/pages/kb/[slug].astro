@@ -2,6 +2,7 @@
 import { Marked } from 'marked';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import { categoryHref, categoryTitle, formatDate } from '../../lib/content';
+import { noteTopics, topicHref } from '../../lib/topics';
 import { getKbNote } from '../../server/database';
 
 const slug = Astro.params.slug;
@@ -59,9 +60,10 @@ const bodyHtml = note.body ? await markdown.parse(note.body) : '';
         <span>创建于 {formatDate(date(note.createdAt))}</span>
         <span>更新于 {formatDate(date(note.updatedAt))}</span>
       </div>
-      <div class="tag-list">
-        {note.tags.map((tag) => <span class="tag">{tag}</span>)}
-      </div>
+      <nav class="tag-list" aria-label="笔记主题">
+        {[...noteTopics(note.tags)].map(([key, name]) => <a class="tag" href={topicHref(key)}>{name}</a>)}
+        <a class="text-link" href="/topics/">全部主题 →</a>
+      </nav>
     </header>
     <div class="article-layout">
       {tocItems.length > 0 && (
@@ -82,6 +84,13 @@ const bodyHtml = note.body ? await markdown.parse(note.body) : '';
     </div>
   </div>
 </BaseLayout>
+
+<style>
+  .tag-list { align-items: center; }
+  .tag { padding: 5px 9px; font-size: 13px; }
+  .tag:hover { background: var(--accent-soft); color: var(--accent); }
+  .tag-list .text-link { padding: 5px; }
+</style>
 
 <script>
   const toc = document.querySelector<HTMLElement>('[data-article-toc]');

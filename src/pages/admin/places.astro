@@ -1,0 +1,88 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { cityName } from '../../data/cities';
+import { loadPlaces, type PlaceRef } from '../../server/place-data';
+
+const kinds = { destination: '目的地', airport: '机场', event: '活动地点', saved: '城市收藏' };
+const roles = { destination: '行程', visit: '到访', from: '出发', to: '抵达', saved: '收藏' };
+const all = await loadPlaces(env.DB);
+const query = (Astro.url.searchParams.get('q') || '').trim().slice(0, 100);
+const normalize = (s: string) => s.normalize('NFKC').toLowerCase();
+const needle = normalize(query);
+const matches = all.filter(p => !needle || normalize([p.name,cityName(p.city),p.detail,
+  ...p.refs.map(r => [r.title, r.tripTitle, r.date].join(' '))].join(' ')).includes(needle));
+const pageSize = 40;
+const page = Math.max(1, Math.min(Math.ceil(matches.length / pageSize), Math.trunc(Number(Astro.url.searchParams.get('page'))) || 1));
+const visible = matches.slice((page - 1) * pageSize, page * pageSize);
+const link = (n: number) => '?' + new URLSearchParams({ q: query, page: String(n) });
+
+function source(r: PlaceRef) {
+  if (r.kind === 'saved') return;
+  if (r.kind === 'flight') return `/flights/${encodeURIComponent(r.id)}/`;
+  const trip = encodeURIComponent(r.tripId || r.id);
+  const anchor = r.kind === 'event' ? '#event-' + encodeURIComponent(r.id) : '';
+  return r.draft ? `/admin/travel/${trip}${anchor}` : `/travel/${trip}/${anchor}`;
+}
+---
+
+<AdminLayout title="地点">
+  <div class="container page-shell admin-dashboard">
+    <header class="admin-heading">
+      <div>
+        <p class="eyebrow">PLACES</p>
+        <h1>地点</h1>
+        <p class="admin-heading-description">只读汇总，包含草稿。展开查看来源，收藏和计划不计作到访。</p>
+      </div>
+      <form class="search-field" role="search">
+        <input name="q" type="search" maxlength="100" value={query} placeholder="地点、行程、航班号或日期" aria-label="筛选地点" />
+        <button class="text-button">筛选</button>
+      </form>
+    </header>
+    <section>
+      <h2>{matches.length} 个地点 {query && <a href="/admin/places">清除筛选</a>}</h2>
+      {visible.map(p => (
+        <details open={!!query && visible.length <= 5}>
+          <summary>
+            <strong>{p.name}</strong>
+            <span>{[kinds[p.kind],cityName(p.city),p.detail].filter(Boolean).join(' · ')}</span>
+            <small>{p.refs.length} 条记录</small>
+          </summary>
+          <ul>
+            {p.refs.map(r => (
+              <li>
+                <span>{roles[r.role]}{r.draft && ' · 草稿'}</span>
+                {r.kind === 'saved' ? r.title : (
+                  <a href={source(r)}>{[r.date || '日期待定', r.tripTitle, r.title, r.photos && r.photos + ' 张照片'].filter(Boolean).join(' · ')} →</a>
+                )}
+              </li>
+            ))}
+            {!p.refs.length && <li>尚无航班记录。<a href="/admin/airports">查看机场资料 →</a></li>}
+          </ul>
+        </details>
+      ))}
+      {!visible.length && <p class="admin-empty-state">没有符合条件的地点。</p>}
+    </section>
+    <nav aria-label="翻页">
+      {page > 1 && <a href={link(page - 1)}>← 上一页</a>}
+      {page * pageSize < matches.length && <a href={link(page + 1)}>下一页 →</a>}
+    </nav>
+  </div>
+</AdminLayout>
+<style>
+  details { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  summary { padding: 17px 0; cursor: pointer; }
+  span, small { font-size: 13px; color: var(--text-2); margin-inline: 12px; }
+  small { float: right; }
+  li { display: flex; align-items: baseline; padding: 5px 0; }
+  li span { flex: none; }
+  a { color: var(--accent); font-size: 14px; }
+  a:hover { text-decoration: underline; }
+  ul { padding: 0; margin: 0 0 18px; }
+  nav { display: flex; justify-content: center; gap: 28px; margin: 28px 0; }
+  @media (max-width: 700px) {
+    small { float: none; }
+    summary span { display: block; margin-block: 4px; }
+    form { width: 100%; }
+  }
+</style>

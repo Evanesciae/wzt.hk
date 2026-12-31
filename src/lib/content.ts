@@ -7,7 +7,7 @@ export function categoryTitle(slug: string) {
 }
 
 export function categoryHref(slug?: string) {
-  return slug ? `/kb/?cat=${encodeURIComponent(slug)}` : '/kb/';
+  return slug && categories.some(c => c.slug === slug) ? `/kb/?cat=${encodeURIComponent(slug)}` : '/kb/';
 }
 
 export const travelStatus = {

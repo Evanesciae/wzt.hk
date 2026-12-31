@@ -3,7 +3,7 @@ import { categories, executors, statuses, type Deliverable } from '../server/led
 interface Props { item?: Deliverable | null }
 const { item } = Astro.props;
 ---
-<form data-ledger-form data-id={item?.id ?? ''}>
+<form method="post" data-ledger-form data-id={item?.id ?? ''}>
   <div class="form-grid">
     <label class="full">标题<input name="title" required maxlength="120" value={item?.title ?? ''} /></label>
     <label>分类<select name="category">{categories.map((v) => <option value={v} selected={v === item?.category}>{v}</option>)}</select></label>
@@ -33,7 +33,13 @@ const { item } = Astro.props;
       });
       if (!response.ok) throw new Error(`保存失败（${response.status}），请检查输入或登录状态。`);
       const result = await response.json() as { id?: string };
-      window.location.href = `/admin/ledger/${encodeURIComponent(id || result.id || '')}`;
+      // Removing a fragment alone keeps the old server-rendered record.
+      if (id) {
+        history.replaceState(history.state, '', location.pathname);
+        location.reload();
+      } else {
+        window.location.replace(`/admin/ledger/${encodeURIComponent(result.id!)}`);
+      }
     } catch (err) {
       if (error) { error.textContent = err instanceof Error ? err.message : '保存失败，请重试。'; error.hidden = false; }
     } finally { if (button) button.disabled = false; }

@@ -1,0 +1,90 @@
+<dialog class="global-search-dialog" data-search-dialog aria-label="全站搜索">
+  <form class="global-search-shell" role="search" action="/search/">
+    <header>
+      <label><span aria-hidden="true">⌕</span><input type="search" name="q" maxlength="100" required aria-label="全站搜索" placeholder="搜正文、地名、航班号或链接" /></label>
+      <button type="submit" aria-label="查看全部结果">↵</button>
+      <button type="button" data-search-close aria-label="关闭搜索">×</button>
+    </header>
+    <div class="global-search-results" data-search-results></div>
+    <p class="global-search-hint" aria-live="polite" data-search-hint>输入关键词，按回车查看全部结果。</p>
+  </form>
+</dialog>
+<script>
+  const dialog = document.querySelector<HTMLDialogElement>('[data-search-dialog]');
+  if (dialog) {
+    const input = dialog.querySelector('input')!;
+    const list = dialog.querySelector<HTMLElement>('[data-search-results]')!;
+    const hint = dialog.querySelector<HTMLElement>('[data-search-hint]')!;
+    let request: AbortController | undefined;
+    let timer: number;
+    const reset = () => {
+      window.clearTimeout(timer);
+      request?.abort();
+      list.replaceChildren();
+      hint.textContent = '输入关键词，按回车查看全部结果。';
+    };
+    const refresh = () => {
+      reset();
+      const q = input.value.trim();
+      if (!q || !dialog.open) return;
+      hint.textContent = '搜索中…';
+      const { signal } = request = new AbortController();
+      timer = window.setTimeout(async () => {
+        try {
+          const response = await fetch('/api/search?' + new URLSearchParams({ q }), { signal, cache: 'no-store' });
+          if (!response.ok) throw new Error();
+          const { items } = await response.json();
+          if (signal.aborted) return;
+          for (const item of items) {
+            const link = document.createElement('a');
+            link.href = item.href;
+            link.rel = 'noreferrer';
+            const block = document.createElement('span');
+            const title = document.createElement('strong');
+            const detail = document.createElement('small');
+            title.textContent = item.title;
+            detail.textContent = item.type + ' · ' + item.detail;
+            block.append(title, detail);
+            link.append(block);
+            list.append(link);
+          }
+          hint.textContent = items.length ? '按回车查看全部结果。' : '没有找到匹配内容。';
+        } catch {
+          if (!signal.aborted) hint.textContent = '暂时无法预览，请按回车重试。';
+        }
+      }, 240);
+    };
+    const open = () => {
+      dialog.showModal();
+      input.focus();
+      input.select();
+      refresh();
+    };
+    document.querySelectorAll<HTMLAnchorElement>('[data-search-link], [data-search-open]').forEach(link => {
+      link.addEventListener('click', e => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        open();
+      });
+    });
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        dialog.close();
+      }
+    });
+    input.addEventListener('input', refresh);
+    dialog.querySelector('[data-search-close]')!.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', reset);
+    window.addEventListener('pageshow', e => { if (e.persisted) refresh(); });
+    if (location.pathname === '/' && location.hash === '#search') {
+      history.replaceState(history.state, '', location.pathname + location.search);
+      open();
+    }
+  }
+</script>
+<style>
+  .global-search-results { overflow-wrap: anywhere; }
+  label, input { min-width: 0; }
+</style>

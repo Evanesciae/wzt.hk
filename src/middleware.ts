@@ -5,39 +5,45 @@ import { adminAuthDisabled, getSession, validCsrf, validOrigin } from './server/
 
 export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
+  // Astro's transformer reads ASSETS directly and caches the result for a year.
+  // Only compiled assets can bypass the publication checks on site media.
+  if (/^\/_image\/?$/.test(path)) {
+    const href = context.url.searchParams.get('href') ?? '';
+    if (!/^\/_astro\/[\w.-]+$/.test(href) || href.includes('..')) {
+      return new Response('Not found', { status: 404, headers: privateHeaders });
+    }
+  }
   const isBrowserAgent = /^\/api\/ntu-browser\/?$/.test(path);
   // The original travel handlers' access policies are unverified. Fail closed.
   const isTravelApi = /^\/api\/(?:live\/[^/]+|v1\/trips)\/?$/.test(path);
-  const isPrivateApi = isBrowserAgent || isTravelApi || /^\/api\/admin\/(?:ledger|ntu|study)(?:\/|$)/.test(path);
+  const isPrivateApi = isBrowserAgent || isTravelApi || /^\/api\/admin\/(?:ledger|ntu|study|tasks|trip-import)(?:\/|$)/.test(path);
   const nextWithPageCachePolicy = async () => {
     const response = await next();
     // Every page is SSR'd from D1, so no HTML may be edge-cached
-    // (the zone caches HTML by default; /media/* keeps its immutable headers).
-    if (!response.headers.get('content-type')?.includes('text/html') && !isPrivateApi) return response;
+    // The zone caches HTML by default. Private API and media responses also opt out.
+    if (!response.headers.get('content-type')?.includes('text/html') && !isAdminApi) return response;
     const headers = new Headers(response.headers);
     for (const [name, value] of Object.entries(privateHeaders)) headers.set(name, value);
-    if (!isPrivateApi && !path.startsWith('/admin')) headers.set('Cache-Control', 'no-store, max-age=0');
+    if (!isAdminApi && !path.startsWith('/admin')) headers.set('Cache-Control', 'no-store, max-age=0');
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
       headers,
     });
   };
-  if (context.url.hostname === 'paste.wzt.hk' && path === '/') {
-    return context.rewrite('/pasteboard');
+  const host = context.url.hostname;
+  const asset = path.startsWith('/_astro/') || path === '/favicon.svg';
+  if (host === 'paste.wzt.hk' || host === 'meme.wzt.hk') {
+    const paste = host === 'paste.wzt.hk';
+    if (path === '/') return context.rewrite(paste ? '/pasteboard' : '/memes');
+    const allowed = paste
+      ? /^\/pasteboard\/?$/.test(path) || /^\/api\/pasteboard(?:\/|$)/.test(path)
+      : /^\/memes\/?$/.test(path) || path.startsWith('/media/');
+    if (!asset && !allowed) return new Response('Not found', { status: 404, headers: privateHeaders });
   }
-  if (context.url.hostname === 'meme.wzt.hk') {
-    // meme.wzt.hk is gallery-only: expose the memes page, its media and
-    // bundled assets; everything else on the main site is not served here.
-    const allowed = path === '/' || path.startsWith('/memes') || path.startsWith('/media/')
-      || path.startsWith('/_astro/') || path === '/favicon.svg';
-    // no-store because this zone's edge cache shares entries across hostnames,
-    // and a cacheable 404 here would leak onto the main site's paths.
-    if (!allowed) return new Response('Not found', {
-      status: 404,
-      headers: { 'Cache-Control': 'no-store, max-age=0', 'CDN-Cache-Control': 'no-store' },
-    });
-    if (path === '/') return context.rewrite('/memes');
+  if (host === 'wzt.hk' && /^\/memes\/?$/.test(path)) {
+    // Cross-origin: never carry query strings or cookies to the gallery.
+    return adminRedirect(context.request, 'https://meme.wzt.hk/');
   }
   if (path === '/admin/login/') {
     const target = context.url.searchParams.get('next');

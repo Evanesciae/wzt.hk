@@ -1,0 +1,134 @@
+---
+import { env } from 'cloudflare:workers';
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { travelStats } from '../../server/travel-stats';
+
+const year = Astro.url.searchParams.get('year') || '';
+if (year && !/^(?:\d{4}|unknown)$/.test(year)) return Astro.rewrite('/404');
+const stats = await travelStats(env.DB, year);
+const { trips, flights, distance, duration } = stats;
+const km = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+const length = (n: number | null) => n && n > 0 ? km.format(n) + ' km' : '—';
+const time = (n: number | null) => n && n > 0 ? `${Math.floor(n / 60)} 小时 ${n % 60} 分` : '—';
+const ranks = [
+  { name: '常用机场', unit: '次', info: '每次起飞、抵达各计一次', rows: stats.airports },
+  { name: '常飞航线', unit: '段', info: '同一对机场的往返合并统计', rows: stats.routes },
+];
+---
+
+<AdminLayout title="旅行统计">
+  <div class="container page-shell admin-dashboard">
+    <header class="admin-heading">
+      <div>
+        <p class="eyebrow">TRAVEL STATS</p>
+        <h1>旅行统计</h1>
+        <p class="admin-heading-description">包含草稿和计划。跨年行程归入出发年，航班按起飞年统计。仅知月份的航班计入当年，日期待定的行程和日期不详的航班单列。</p>
+      </div>
+    </header>
+    <nav aria-label="筛选年份">
+      {['', ...stats.years, 'unknown'].map(value => (
+        <a href={value ? '/admin/stats?year=' + value : '/admin/stats'}
+          class:list={['filter-button', { 'is-active': value === year }]}
+          aria-current={value === year ? 'page' : undefined}>
+          {value === 'unknown' ? '日期未定或不详' : value || '全部年份'}
+        </a>
+      ))}
+    </nav>
+
+    {!trips.length && !flights.length ? (
+      <p class="admin-empty-state">这个范围没有行程或航班。{year && <a href="/admin/stats">查看全部年份 →</a>}</p>
+    ) : (
+      <>
+        <dl class="totals">
+          <div>
+            <dt>行程</dt><dd>{trips.length} 次</dd>
+            <small>含 {stats.drafts} 篇草稿 · {stats.days} 个行程日 · {stats.events} 项活动</small>
+          </div>
+          <div>
+            <dt>航班</dt><dd>{flights.length} 段</dd>
+            <small>仅知月份 {stats.monthly} 段 · 日期不详 {stats.undated} 段</small>
+          </div>
+          <div>
+            <dt>累计飞行距离</dt><dd>{length(distance.sum)}</dd>
+            <small>有记录 {distance.count} 段 · 缺失 {flights.length - distance.count} 段</small>
+          </div>
+          <div>
+            <dt>累计飞行时长</dt><dd>{time(duration.sum)}</dd>
+            <small>有记录 {duration.count} 段 · 缺失 {flights.length - duration.count} 段</small>
+          </div>
+        </dl>
+
+        {flights.length > 0 && (
+          <div class="rankings">
+            {ranks.map(rank => (
+              <section>
+                <h2>{rank.name} <small>{rank.info}，列前五名</small></h2>
+                <ol>
+                  {rank.rows.map(([name, count]) => (
+                    <li>
+                      <span>{name}</span>
+                      <div class="bar" aria-hidden="true"><i style={{ width: count / rank.rows[0][1] * 100 + '%' }} /></div>
+                      <span>{count} {rank.unit}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ))}
+          </div>
+        )}
+
+        {!!trips.length && (
+          <details open={trips.length <= 8}>
+            <summary>行程明细 · {trips.length} 次</summary>
+            {trips.map(t => (
+              <a href={`/admin/travel/${encodeURIComponent(t.id)}`}>
+                <small>{t.date || '日期待定'}</small>
+                <strong>{t.title}{!!t.draft && <em class="draft-tag">草稿</em>}</strong>
+                <small>{t.days} 个行程日 · {t.events} 项活动 →</small>
+              </a>
+            ))}
+          </details>
+        )}
+        {!!flights.length && (
+          <details open={flights.length <= 8}>
+            <summary>航班明细 · {flights.length} 段</summary>
+            {flights.map(f => (
+              <a href={`/flights/${encodeURIComponent(f.id)}/`}>
+                <small>{f.date || '日期不详'}</small>
+                <strong>{f.from_airport} → {f.to_airport}　{f.flight_number}</strong>
+                <small>{length(f.distance_km)} · {time(f.duration_minutes)} →</small>
+              </a>
+            ))}
+          </details>
+        )}
+      </>
+    )}
+  </div>
+</AdminLayout>
+
+<style>
+  .admin-heading { margin-bottom: 20px; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 24px; }
+  dl, .rankings { display: grid; gap: 24px; margin: 0 0 36px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  dl { grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--bg-soft); border-radius: var(--radius); padding: 20px; }
+  dt { font-size: 13px; color: var(--text-2); }
+  dd { margin: 4px 0; font-size: 21px; font-weight: 600; }
+  small { color: var(--text-2); font-size: 12px; font-weight: normal; }
+  h2 small { display: block; margin-top: 4px; }
+  ol { margin: 0; padding: 0; }
+  li { display: grid; grid-template-columns: 90px 1fr auto; gap: 12px; align-items: center; margin-top: 12px; font-size: 13px; }
+  .bar, i { display: block; background: var(--bg-soft); height: 6px; border-radius: 3px; }
+  i { background: var(--accent); }
+  details { border-top: 1px solid var(--line); }
+  summary { cursor: pointer; padding: 18px 0; font-weight: 600; }
+  details a { display: grid; grid-template-columns: 110px 1fr auto; align-items: baseline; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+  a:hover strong, .admin-empty-state a { color: var(--accent); }
+  @media (max-width: 900px) {
+    dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 14px; }
+    dd { font-size: 18px; }
+  }
+  @media (max-width: 640px) {
+    .rankings, details a { grid-template-columns: minmax(0, 1fr); }
+    details a { gap: 4px; }
+  }
+</style>

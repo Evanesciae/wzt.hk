@@ -18,12 +18,13 @@ const dayLabel = (day: typeof days[number], index: number) => entry.datesTbd || 
   ? `Day ${index + 1}`
   : formatDate(date(day.date), { month: 'long', day: 'numeric', weekday: 'short' });
 
+const localStops = new Set(days.filter(day => day.events.some(item => item.type !== 'transit' && item.location)).map(day => day.id));
 const mapDays = days.map((day, dayIndex) => ({
   id: day.id,
   label: dayLabel(day, dayIndex),
   city: day.city,
   points: day.events.flatMap((event, index) => {
-    const hasLocalStops = day.events.some((item) => item.type !== 'transit' && item.location);
+    const hasLocalStops = localStops.has(day.id);
     const includeTransitOrigin = event.type !== 'transit' || !hasLocalStops;
     const validPoint = (lat: number, lng: number) => Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
     const points = event.location && includeTransitOrigin && validPoint(event.location.lat, event.location.lng) ? [{
@@ -61,7 +62,7 @@ const mapDays = days.map((day, dayIndex) => ({
     </dl>
 
     <nav class="trip-section-nav" aria-label="行程内容">
-      <a href="#timeline">每日行程</a><a href="#overview">整体信息</a>
+      <a href="#timeline">每日行程</a>{overviewHtml && <a href="#overview">整体信息</a>}
     </nav>
 
     <nav class="trip-day-jump" aria-label="快速跳转到日期">
@@ -73,7 +74,7 @@ const mapDays = days.map((day, dayIndex) => ({
       <button type="button" data-mobile-map-open>地图</button>
     </div>
 
-    {entry.pendingItems.length > 0 && <aside class="pending-panel"><h2>出发前待确认</h2><ul>{entry.pendingItems.map((item) => <li>{item}</li>)}</ul></aside>}
+
 
     <section class="trip-timeline-section" id="timeline">
       <div class="timeline-column">

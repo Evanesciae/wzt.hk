@@ -12,7 +12,7 @@ if ((adminAuthDisabled() && !isPrivateAdminPage(next)) || await getSession(Astro
 
 <BaseLayout title="管理员登录" bare>
   <div class="container admin-login-shell">
-    <form class="admin-login-card" data-login-form>
+    <form method="post" class="admin-login-card" data-login-form>
       <p class="eyebrow">WZT.HK ADMIN</p>
       <h1>登录管理端</h1>
       <p>管理笔记、旅行、学习资料和账本。</p>
@@ -40,7 +40,8 @@ if ((adminAuthDisabled() && !isPrivateAdminPage(next)) || await getSession(Astro
     if (response.ok) {
       // Browsers carry the original fragment through the login redirect.
       const settings = next === '/admin/ntu' && location.hash === '#settings';
-      window.location.replace(next + (settings ? '#settings' : ''));
+      const editing = /^\/admin\/ledger\/(?!new$)[\w-]+$/.test(next) && location.hash === '#edit';
+      window.location.replace(next + (settings || editing ? location.hash : ''));
     }
     else {
       error.textContent = response.status === 429 ? '尝试次数过多，请稍后再试。' : '用户名或密码不正确。';

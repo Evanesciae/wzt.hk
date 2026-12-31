@@ -16,7 +16,7 @@ let outbound = 0;
 const mf = new Miniflare({
   modules: true, modulesRoot: 'dist/server', scriptPath: 'dist/server/' + config.main,
   compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
-  d1Databases: ['DB'], r2Buckets: ['MEDIA'], kvNamespaces: ['SESSION'],
+  cf: false, d1Databases: ['DB'], r2Buckets: ['MEDIA'], kvNamespaces: ['SESSION'],
   bindings: {
     DISABLE_ADMIN_AUTH: 'true',
     ADMIN_PASSWORD_HASH: ['pbkdf2-sha256', 100_000, salt.toString('base64url'),
@@ -41,7 +41,7 @@ try {
   const json = (body, auth = {}) => ({
     method: 'POST', headers: { origin, 'Content-Type': 'application/json', ...auth }, body: JSON.stringify(body),
   });
-  for (const url of ['/admin/study', '/admin/study/settings', '/admin/study/example', path, path + '/upload',
+  for (const url of ['/admin/places', '/admin/search', '/admin/tasks', '/admin/stats', '/api/admin/tasks', '/api/admin/trip-import', '/admin/study', '/admin/study/settings', '/admin/study/example', path, path + '/upload',
     path + '/files/example', path + '/calendar/example']) {
     const response = await call(url);
     assert.equal(response.status, url.startsWith('/admin/') ? 302 : 401, url);

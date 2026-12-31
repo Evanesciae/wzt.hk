@@ -51,7 +51,7 @@ const config = JSON.parse(await readFile('dist/server/wrangler.json', 'utf8'));
 const mf = new Miniflare({
   modules: true, modulesRoot: 'dist/server', scriptPath: 'dist/server/' + config.main,
   compatibilityDate: config.compatibility_date, compatibilityFlags: config.compatibility_flags,
-  d1Databases: ['DB'], r2Buckets: ['MEDIA'], kvNamespaces: ['SESSION'],
+  cf: false, d1Databases: ['DB'], r2Buckets: ['MEDIA'], kvNamespaces: ['SESSION'],
   bindings: {
     DISABLE_ADMIN_AUTH: 'true', // The NTU routes must enforce login even in this mode.
     ADMIN_PASSWORD_HASH: ['pbkdf2-sha256', 100_000, salt.toString('base64url'),
@@ -103,7 +103,7 @@ try {
     assert.equal((await get(path)).status, 200, path);
   }
   const ledger = await (await get('/admin/ledger?category=课程')).text();
-  assert.ok(ledger.includes('href="/admin/ntu"') && /<option value="课程" selected/.test(ledger));
+  assert.ok(ledger.includes('href="/admin/ntu#settings"') && /<option value="课程" selected/.test(ledger));
 
   const { sessionId } = await post(browser, { action: 'start' });
   const command = { type: 'text', text: random() };

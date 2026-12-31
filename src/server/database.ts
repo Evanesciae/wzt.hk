@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
-import { fallbackAirport } from './airports';
+import { fallbackAirport, seedAirports } from './airports';
+import { hasCoordinates } from '../lib/flight-data';
 import type {
   Airport,
   CityPlaceType,
@@ -68,12 +69,12 @@ function rowToAirport(row: Row): Airport {
   };
 }
 
-function airportStatement(airport: Airport) {
+function airportStatement(airport: Airport, update = false) {
   return prepared(
     `INSERT INTO airports (code,icao,name,city,country,lat,lng,timezone)
      VALUES (?,?,?,?,?,?,?,?)
-     ON CONFLICT(code) DO UPDATE SET icao=excluded.icao,name=excluded.name,city=excluded.city,
-       country=excluded.country,lat=excluded.lat,lng=excluded.lng,timezone=excluded.timezone`,
+     ON CONFLICT(code) DO ${update ? `UPDATE SET icao=excluded.icao,name=excluded.name,city=excluded.city,
+       country=excluded.country,lat=excluded.lat,lng=excluded.lng,timezone=excluded.timezone` : 'NOTHING'}`,
     [
       airport.code,
       airport.icao ?? null,
@@ -88,7 +89,7 @@ function airportStatement(airport: Airport) {
 }
 
 function rowToFlight(row: Row): Flight {
-  return {
+  const flight: Flight = {
     id: String(row.id),
     date: String(row.date),
     datePrecision: row.date_precision === 'unknown' ? 'unknown' : row.date_precision === 'month' ? 'month' : 'day',
@@ -128,27 +129,36 @@ function rowToFlight(row: Row): Flight {
     tripId: row.trip_id ? String(row.trip_id) : undefined,
     note: row.note ? String(row.note) : undefined,
     source: row.source ? String(row.source) : undefined,
-    raw: row.raw ? JSON.parse(String(row.raw)) : undefined,
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
+  // A code-only airport may have acquired coordinates or a timezone since entry.
+  flight.distanceKm ??= flightDistanceKm(flight.fromAirport, flight.toAirport);
+  flight.durationMinutes ??= flightDurationMinutes(
+    flight.actualDeparture ?? flight.scheduledDeparture, flight.actualArrival ?? flight.scheduledArrival,
+    flight.fromAirport.timezone, flight.toAirport.timezone,
+  );
+  return flight;
 }
 
-const flightSelect = `SELECT f.*,
+const flightSelect = (admin = false) => `SELECT f.id,f.date,f.date_precision,f.flight_number,f.airline_code,f.airline_name,
+  f.scheduled_departure,f.scheduled_arrival,f.actual_departure,f.actual_arrival,f.aircraft_type,f.aircraft_reg,
+  f.cabin,f.distance_km,f.duration_minutes,f.created_at,f.updated_at,
+  ${admin ? 'f.seat,f.trip_id,f.note,f.source,' : ''}
   fa.code from_code,fa.icao from_icao,fa.name from_name,fa.city from_city,fa.country from_country,fa.lat from_lat,fa.lng from_lng,fa.timezone from_timezone,
   ta.code to_code,ta.icao to_icao,ta.name to_name,ta.city to_city,ta.country to_country,ta.lat to_lat,ta.lng to_lng,ta.timezone to_timezone
   FROM flights f JOIN airports fa ON fa.code=f.from_airport JOIN airports ta ON ta.code=f.to_airport`;
 
 export type FlightInput = Omit<Flight, 'id' | 'createdAt' | 'updatedAt'> & { id?: string };
 
-export async function listFlights() {
-  return (await all(`${flightSelect}
+export async function listFlights(admin = false) {
+  return (await all(`${flightSelect(admin)}
     ORDER BY CASE WHEN f.date_precision='unknown' THEN 1 ELSE 0 END,
       f.date DESC, f.scheduled_departure DESC, f.flight_number, f.id`)).map(rowToFlight);
 }
 
 export async function getFlight(id: string) {
-  const row = await first(`${flightSelect} WHERE f.id=?`, [id]);
+  const row = await first(`${flightSelect()} WHERE f.id=?`, [id]);
   return row ? rowToFlight(row) : undefined;
 }
 
@@ -176,7 +186,7 @@ export async function searchAirports(query: string) {
 export async function upsertAirport(airport: Airport) {
   const code = airport.code.trim().toUpperCase();
   if (!/^[A-Z0-9]{3}$/.test(code)) throw new Error('INVALID_AIRPORT_CODE');
-  await airportStatement({ ...airport, code }).run();
+  await airportStatement({ ...airport, code }, true).run();
   return code;
 }
 
@@ -188,7 +198,7 @@ export async function deleteAirport(code: string) {
 }
 
 function flightDistanceKm(from: Airport, to: Airport) {
-  if (!from.lat || !from.lng || !to.lat || !to.lng) return undefined;
+  if (!hasCoordinates(from) || !hasCoordinates(to)) return undefined;
   const radius = 6371;
   const rad = (value: number) => value * Math.PI / 180;
   const dLat = rad(to.lat - from.lat);
@@ -204,7 +214,8 @@ function flightDistanceKm(from: Airport, to: Airport) {
 // wall time to a UTC instant using its airport's timezone first.
 function zonedWallTimeToUtc(local: string, timeZone?: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local);
-  if (!match || !timeZone) return new Date(local).getTime();
+  if (/Z$|[+-]\d\d:?\d\d$/.test(local)) return Date.parse(local);
+  if (!match || !timeZone) return NaN;
   const wallAsUtc = Date.UTC(
     Number(match[1]), Number(match[2]) - 1, Number(match[3]),
     Number(match[4]), Number(match[5]),
@@ -229,7 +240,7 @@ function zonedWallTimeToUtc(local: string, timeZone?: string): number {
     }
     return utc;
   } catch {
-    return new Date(local).getTime();
+    return NaN;
   }
 }
 
@@ -246,10 +257,22 @@ function flightDurationMinutes(
 export async function upsertFlight(input: FlightInput) {
   const id = input.id ?? crypto.randomUUID();
   const now = new Date().toISOString();
-  const from = input.fromAirport.code ? input.fromAirport : fallbackAirport(input.fromAirport.code);
-  const to = input.toAirport.code ? input.toAirport : fallbackAirport(input.toAirport.code);
-  const distance = input.distanceKm ?? flightDistanceKm(from, to);
-  const duration = input.durationMinutes
+  // Flight submissions may contain stale or placeholder airport objects. Only
+  // the airport editor may replace the stored record, including during a race.
+  const resolve = async (airport: Airport) => {
+    const code = airport.code.trim().toUpperCase();
+    return await getAirport(code) ?? (hasCoordinates(airport) ? { ...airport, code }
+      : seedAirports.find(item => item.code === code) ?? fallbackAirport(code));
+  };
+  const [from, to, previous] = await Promise.all([
+    resolve(input.fromAirport), resolve(input.toAirport), input.id ? getFlight(input.id) : undefined,
+  ]);
+  const sameRoute = previous && previous.fromAirport.code === from.code && previous.toAirport.code === to.code;
+  const sameTimes = sameRoute && previous.datePrecision === input.datePrecision
+    && previous.scheduledDeparture === input.scheduledDeparture && previous.scheduledArrival === input.scheduledArrival
+    && previous.actualDeparture === input.actualDeparture && previous.actualArrival === input.actualArrival;
+  const distance = input.distanceKm ?? (sameRoute ? previous.distanceKm : undefined) ?? flightDistanceKm(from, to);
+  const duration = input.durationMinutes ?? (sameTimes ? previous.durationMinutes : undefined)
     ?? flightDurationMinutes(
       input.actualDeparture ?? input.scheduledDeparture,
       input.actualArrival ?? input.scheduledArrival,
@@ -271,7 +294,7 @@ export async function upsertFlight(input: FlightInput) {
         actual_arrival=excluded.actual_arrival,aircraft_type=excluded.aircraft_type,
         aircraft_reg=excluded.aircraft_reg,cabin=excluded.cabin,seat=excluded.seat,
         distance_km=excluded.distance_km,duration_minutes=excluded.duration_minutes,
-        trip_id=excluded.trip_id,note=excluded.note,source=excluded.source,raw=excluded.raw,
+        trip_id=excluded.trip_id,note=excluded.note,source=coalesce(excluded.source,flights.source),raw=coalesce(excluded.raw,flights.raw),
         updated_at=excluded.updated_at`,
       [
         id, input.date, input.datePrecision ?? 'day', input.flightNumber,
@@ -309,7 +332,7 @@ function rowToKbNote(row: Row): KbNote {
 }
 
 export async function listKbNotes(includeDrafts = false): Promise<KbNote[]> {
-  const rows = await all(`SELECT * FROM kb_notes ${includeDrafts ? '' : 'WHERE draft = 0'} ORDER BY created_at DESC, updated_at DESC, id`);
+  const rows = await all(`SELECT id,title,summary,category,tags,'' AS body,created_at,updated_at,draft,featured,strict FROM kb_notes ${includeDrafts ? '' : 'WHERE draft = 0'} ORDER BY created_at DESC, updated_at DESC, id`);
   return rows.map(rowToKbNote);
 }
 
@@ -346,7 +369,7 @@ export async function createKbNote(id: string, input: KbNoteInput) {
      VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     [
       id, input.title, input.summary, input.category, JSON.stringify(input.tags ?? []),
-      input.body ?? '', now, now, input.draft ? 1 : 0, input.featured ? 1 : 0,
+      input.body ?? '', now, now, input.draft === false ? 0 : 1, input.featured ? 1 : 0,
       input.strict ? 1 : 0,
     ],
   );
@@ -445,7 +468,7 @@ function rowToEvent(row: Row, photos: TravelPhoto[]): TravelEvent {
     location,
     data: JSON.parse(String(row.data)) as TravelEventData,
     sortOrder: Number(row.sort_order),
-    photos: photos.filter((photo) => photo.eventId === row.id),
+    photos,
   };
 }
 
@@ -469,10 +492,16 @@ function baseTrip(row: Row): TravelTrip {
   };
 }
 
-export async function listTrips(includeDrafts = false): Promise<TravelTrip[]> {
+export async function getTripMetadata(tripId: string) {
+  const row = await first('SELECT * FROM trips WHERE id=?', [tripId]);
+  return row ? baseTrip(row) : undefined;
+}
+
+export async function listTrips(includeDrafts = false, previews = !includeDrafts): Promise<TravelTrip[]> {
   const [rows, previewRows] = await Promise.all([
     all(
-      `SELECT * FROM trips ${includeDrafts ? '' : 'WHERE draft = 0'}
+      `SELECT id,title,destination,status,start_date,end_date,dates_tbd,summary,'[]' AS pending_items,
+       '' AS body,updated_at,draft,featured FROM trips ${includeDrafts ? '' : 'WHERE draft = 0'}
        ORDER BY CASE status WHEN 'upcoming' THEN 0 WHEN 'planning' THEN 1 ELSE 2 END,
          featured DESC,
          CASE WHEN status = 'upcoming' AND start_date IS NULL THEN 1 ELSE 0 END,
@@ -480,7 +509,7 @@ export async function listTrips(includeDrafts = false): Promise<TravelTrip[]> {
          CASE WHEN status != 'upcoming' THEN start_date END DESC,
          dates_tbd DESC, updated_at DESC`,
     ),
-    all(
+    !previews ? [] : all(
       `SELECT * FROM (
          SELECT p.*, d.trip_id AS preview_trip_id,
            ROW_NUMBER() OVER (
@@ -497,10 +526,10 @@ export async function listTrips(includeDrafts = false): Promise<TravelTrip[]> {
        ORDER BY preview_trip_id, preview_rank`,
     ),
   ]);
-  const previewPhotos = previewRows.map((row) => ({ tripId: String(row.preview_trip_id), photo: rowToPhoto(row) }));
+  const previewPhotos = Map.groupBy(previewRows, row => String(row.preview_trip_id));
   return rows.map((row) => {
     const trip = baseTrip(row);
-    trip.previewPhotos = previewPhotos.filter(({ tripId }) => tripId === trip.id).map(({ photo }) => photo);
+    trip.previewPhotos = (previewPhotos.get(trip.id) ?? []).map(rowToPhoto);
     return trip;
   });
 }
@@ -522,8 +551,8 @@ export async function getTrip(tripId: string, includeDrafts = false): Promise<Tr
     ),
   ]);
   if (!row) return;
-  const photos = photoRows.map(rowToPhoto);
-  const events = eventRows.map((event) => rowToEvent(event, photos));
+  const photos = Map.groupBy(photoRows.map(rowToPhoto), photo => photo.eventId);
+  const events = Map.groupBy(eventRows.map(event => rowToEvent(event, photos.get(String(event.id)) ?? [])), event => event.dayId);
   const days: TravelDay[] = dayRows.map((day) => ({
     id: String(day.id),
     tripId: String(day.trip_id),
@@ -532,7 +561,7 @@ export async function getTrip(tripId: string, includeDrafts = false): Promise<Tr
     title: day.title ? String(day.title) : undefined,
     summary: day.summary ? String(day.summary) : undefined,
     sortOrder: Number(day.sort_order),
-    events: events.filter((event) => event.dayId === day.id),
+    events: events.get(String(day.id)) ?? [],
   }));
   return { ...baseTrip(row), days };
 }
@@ -565,7 +594,7 @@ export async function createTrip(input: TripInput) {
       input.datesTbd ? '' : toDate(input.startDate),
       input.datesTbd ? '' : toDate(input.endDate),
       input.summary, JSON.stringify(input.pendingItems ?? []), input.body ?? '',
-      toDate(new Date()), input.draft ? 1 : 0, input.featured ? 1 : 0, input.datesTbd ? 1 : 0,
+      toDate(new Date()), input.draft === false ? 0 : 1, input.featured ? 1 : 0, input.datesTbd ? 1 : 0,
     ],
   );
   return input.id;
@@ -609,7 +638,7 @@ export interface DayInput {
 export async function createDay(tripId: string, input: DayInput) {
   const normalizedDate = input.date ? toDate(input.date) : '';
   const dayId = normalizedDate ? `${tripId}/${normalizedDate}` : `${tripId}/day-${crypto.randomUUID().slice(0, 8)}`;
-  const count = await first('SELECT COUNT(*) AS count FROM trip_days WHERE trip_id=?', [tripId]);
+  const count = await first('SELECT coalesce(max(sort_order)+1,0) AS count FROM trip_days WHERE trip_id=?', [tripId]);
   await database().batch([
     prepared(
       'INSERT INTO trip_days (id,trip_id,date,city,title,summary,sort_order) VALUES (?,?,?,?,?,?,?)',
@@ -830,7 +859,7 @@ function rowToCityPlace(row: Row, photos: CityPhoto[]): CityPlace {
 
 export async function listCityPlaces(includeDrafts = false): Promise<CityPlace[]> {
   const [rows, photoRows] = await Promise.all([
-    all(`SELECT c.*,t.title AS trip_title FROM city_places c LEFT JOIN trips t ON t.id=c.trip_id
+    all(`SELECT c.*,t.title AS trip_title FROM city_places c LEFT JOIN trips t ON t.id=c.trip_id ${includeDrafts ? '' : 'AND t.draft=0'}
       ${includeDrafts ? '' : 'WHERE c.draft=0'} ORDER BY c.city,c.favorite DESC,c.sort_order,c.name`),
     all(
       `SELECT p.* FROM city_photos p JOIN city_places c ON c.id=p.place_id
@@ -844,7 +873,7 @@ export async function listCityPlaces(includeDrafts = false): Promise<CityPlace[]
 
 export async function getCityPlace(id: string, includeDrafts = false): Promise<CityPlace | undefined> {
   const [row, photoRows] = await Promise.all([
-    first(`SELECT c.*,t.title AS trip_title FROM city_places c LEFT JOIN trips t ON t.id=c.trip_id
+    first(`SELECT c.*,t.title AS trip_title FROM city_places c LEFT JOIN trips t ON t.id=c.trip_id ${includeDrafts ? '' : 'AND t.draft=0'}
       WHERE c.id=? ${includeDrafts ? '' : 'AND c.draft=0'}`, [id]),
     all(
       `SELECT * FROM city_photos WHERE place_id=?
@@ -891,7 +920,7 @@ export async function createCityPlace(input: CityPlaceInput) {
       input.id, input.city, input.name, input.type, input.district ?? null,
       input.lat, input.lng, input.note ?? null, input.visitStatus ?? 'want', input.favorite ? 1 : 0,
       input.recommendation ?? null, input.address ?? null, JSON.stringify(input.tags ?? []), input.rating ?? null,
-      input.lastVisitedAt ?? null, input.tripId ?? null, Number(count?.count), input.draft ? 1 : 0,
+      input.lastVisitedAt ?? null, input.tripId ?? null, Number(count?.count), input.draft === false ? 0 : 1,
       new Date().toISOString(),
     ],
   );

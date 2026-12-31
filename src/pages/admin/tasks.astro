@@ -1,0 +1,91 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import { categories, executors, recentOpenTasks } from '../../server/ledger';
+
+const tasks = await recentOpenTasks();
+---
+<AdminLayout title="小屋派活">
+  <div class="container page-shell admin-dashboard">
+    <header class="admin-heading">
+      <div>
+        <p class="eyebrow">AI HOUSE</p>
+        <h1>小屋派活</h1>
+        <p class="admin-heading-description">登记后，任务会出现在私有账本里。执行者由你指定，本站不会自动调用模型或发送资料。</p>
+      </div>
+    </header>
+    <div class="task-columns">
+      <section>
+        <h2>登记新任务</h2>
+        <form method="post" action="/api/admin/tasks" data-task-form>
+          <input type="hidden" name="requestId" value={crypto.randomUUID()} />
+          <div class="form-grid">
+            <label class="full">任务名称<input name="title" maxlength="120" required placeholder="例如，整理台北行程的照片" /></label>
+            <label>执行者<select name="executor">{executors.map(v => <option>{v}</option>)}</select></label>
+            <label>分类<select name="category">{categories.map(v => <option selected={v === '其他'}>{v}</option>)}</select></label>
+            <label class="full">预期交付<input name="goal" maxlength="500" required placeholder="写明完成标准，交付时可改成结论" /></label>
+            <label class="full">任务说明（可选，支持 Markdown）<textarea name="instructions" rows="7" maxlength="10000"></textarea></label>
+          </div>
+          <p class="form-error" data-task-error hidden role="alert"></p>
+          <button type="submit" class="primary-button">登记到账本</button>
+        </form>
+      </section>
+      <section>
+        <h2>近期未结任务</h2>
+        <p class="hint">点任务填写进展、补充产出链接或标记已交付。</p>
+        <div class="admin-trip-list">
+          {tasks.map(task => (
+            <div class="admin-trip-row">
+              <a href={`/admin/ledger/${encodeURIComponent(task.id)}#edit`}>
+                <div><strong>{task.title}</strong><span>{task.executor} · {task.category}</span></div>
+                <span>{task.status} →</span>
+              </a>
+            </div>
+          ))}
+          {!tasks.length && <p class="admin-empty-state">暂无未结任务。</p>}
+        </div>
+        <a class="text-link" href="/admin/ledger">查看所有记录 →</a>
+      </section>
+    </div>
+  </div>
+</AdminLayout>
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-task-form]')!;
+  const submit = form.querySelector('button')!;
+  const error = form.querySelector<HTMLElement>('[data-task-error]')!;
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-csrf-token': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '' },
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      });
+      if (response.ok) {
+        const { id } = await response.json();
+        location.replace('/admin/ledger/' + encodeURIComponent(id));
+        return;
+      }
+      error.textContent = response.status === 409 ? '此表单已登记。请在账本核对记录，新任务请重新打开派活页。'
+        : response.status === 422 ? '请检查任务名称、预期交付和说明长度。'
+        : '登记失败，请检查登录状态后重试。';
+    } catch {
+      error.textContent = '尚未收到确认，请在此表单重试。';
+    }
+    error.hidden = false;
+    submit.disabled = false;
+  });
+</script>
+<style>
+  .task-columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 64px; }
+  .hint { font-size: 13px; color: var(--text-2); }
+  .admin-trip-list { margin-bottom: 18px; }
+  .admin-trip-row > a > span { flex: none; }
+  button { border: 0; cursor: pointer; }
+  button:disabled { opacity: .6; }
+  @media (max-width: 760px) {
+    .task-columns { grid-template-columns: minmax(0, 1fr); gap: 44px; }
+  }
+</style>

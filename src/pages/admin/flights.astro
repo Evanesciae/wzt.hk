@@ -1,33 +1,52 @@
 ---
 import AdminLayout from '../../layouts/AdminLayout.astro';
 import { listFlights, listTrips } from '../../server/database';
+import { isFlightProviderConfigured } from '../../server/flights';
 import { airlineNames } from '../../server/airlines';
 import { formatFlightDate } from '../../lib/content';
 
-const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
+const [flights, trips] = await Promise.all([listFlights(true), listTrips(true)]);
 ---
 
 <AdminLayout title="航班记录管理">
   <div class="container page-shell admin-dashboard">
     <div class="admin-heading">
       <div><p class="eyebrow">FLIGHTS</p><h1>航班记录</h1></div>
-      <div class="admin-heading-actions"><a class="text-button" href="/flights/" target="_blank">查看旅行足迹 ↗</a></div>
+      <div class="admin-heading-actions">
+        <a class="text-button" href="/admin/airports" target="_blank" rel="noopener">补录机场 ↗</a>
+        <a class="text-button" href="/flights/" target="_blank" rel="noopener">查看旅行足迹 ↗</a>
+      </div>
     </div>
 
     <section class="flight-import-panel">
       <h2 data-flight-form-title>新增航班</h2>
-      <form class="flight-manual-form" data-flight-form>
+      <form method="post" class="flight-manual-form" data-flight-form>
         <input type="hidden" name="id" />
         <label>日期信息<select name="datePrecision"><option value="day">具体日期</option><option value="month">只知道月份</option><option value="unknown">日期不详</option></select></label>
-        <label data-flight-date-field>日期<input name="date" type="date" required /></label>
-        <label>航班号<input name="flightNumber" required placeholder="未知可留空" /></label>
+        <label data-exact-date-field>计划起飞日期<input name="date" type="date" required /></label>
+        <label data-month-field hidden>月份<input name="month" type="month" pattern="[0-9]{4}-[0-9]{2}" placeholder="2025-03" /></label>
+        <label>航班号<input name="flightNumber" required placeholder="例如 CX400" /></label>
+        <div class="full flight-lookup" data-exact-date-field>
+          {isFlightProviderConfigured()
+            ? <button class="text-button" type="button" data-flight-lookup>用日期和航班号查询 Aviationstack ↗</button>
+            : <span>未配置航班查询服务，请手动录入。</span>}
+          <div role="status" data-flight-reference></div>
+        </div>
         <label>航司<input name="airlineName" placeholder="自动识别，可修改" /></label>
         <label data-exact-date-field>计划起飞<input name="departureTime" type="time" /></label>
         <label data-exact-date-field>计划到达<input name="arrivalTime" type="time" /></label>
-        <label class="form-check-inline" data-exact-date-field><input name="arrivalNextDay" type="checkbox" /><span>次日到达</span></label>
+
         <label data-exact-date-field>实际起飞<input name="actualDepartureTime" type="time" /></label>
         <label data-exact-date-field>实际到达<input name="actualArrivalTime" type="time" /></label>
-        <label class="form-check-inline" data-exact-date-field><input name="actualArrivalNextDay" type="checkbox" /><span>次日到达</span></label>
+        {['arrival', 'actualDeparture', 'actualArrival'].map((key, i) => (
+          <label data-exact-date-field>{['计划到达日', '实际起飞日', '实际到达日'][i]}
+            <select name={key + 'Day'}>
+              <option value="0">当天</option><option value="1">次日</option>
+              <option value="-1">前一天</option><option value="2">后两天</option>
+            </select>
+          </label>
+        ))}
+        <small class="full" data-exact-date-field>时间按各机场当地时间填写，日期相对计划起飞日计算。</small>
 
         <div class="airport-picker" data-airport-picker="from">
           <label>出发机场<input name="fromAirportSearch" autocomplete="off" placeholder="HKG / 香港 / Hong Kong" required /></label>
@@ -43,9 +62,9 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
         <label>机型<input name="aircraftType" placeholder="A321neo" /></label>
         <label>注册号<input name="aircraftReg" placeholder="B-LRA" /></label>
         <label>舱位<input name="cabin" placeholder="Economy" /></label>
-        <label>座位<input name="seat" placeholder="32A" /></label>
+        <label>座位（仅后台）<input name="seat" placeholder="32A" /></label>
         <label class="full">关联旅行<select name="tripId"><option value="">不关联</option>{trips.map((trip) => <option value={trip.id}>{trip.title}</option>)}</select></label>
-        <label class="full">备注<textarea name="note" rows="3"></textarea></label>
+        <label class="full">备注（仅后台）<textarea name="note" rows="3"></textarea></label>
         <div class="full admin-editor-actions">
           <button class="primary-button" type="submit">保存</button>
           <button class="text-button" type="button" data-flight-reset>清空</button>
@@ -59,7 +78,7 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
       <div class="admin-trip-list">
         {flights.map((flight) => (
           <div class="admin-trip-row">
-            <a href={`/flights/${flight.id}/`} target="_blank">
+            <a href={`/flights/${encodeURIComponent(flight.id)}/`} target="_blank">
               <div><strong>{flight.flightNumber || '航班待确认'} · {flight.fromAirport.code} → {flight.toAirport.code}</strong><span>{formatFlightDate(flight.date, flight.datePrecision)} · {flight.airlineName ?? flight.airlineCode ?? '未记录航司'}</span></div>
               <span>查看 ↗</span>
             </a>
@@ -72,6 +91,11 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
   </div>
 </AdminLayout>
 
+<style>
+  .flight-lookup { color: var(--text-2); font-size: 13px; overflow-wrap: anywhere; white-space: pre-line; }
+  .flight-lookup button { color: var(--accent); padding-inline: 0; }
+</style>
+
 <script is:inline define:vars={{ airlineNames }}>
   // @ts-nocheck
   const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
@@ -79,29 +103,82 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
   const form = document.querySelector('[data-flight-form]');
   const error = document.querySelector('[data-flight-error]');
   const title = document.querySelector('[data-flight-form-title]');
+  let editing;
   const selectedAirports = { from: null, to: null };
+  const lookup = form.querySelector('[data-flight-lookup]');
+  const reference = form.querySelector('[data-flight-reference]');
+  let lookupRequest;
+  function clearLookup() {
+    lookupRequest?.abort();
+    reference.textContent = '';
+    if (lookup) lookup.disabled = false;
+  }
+  form.elements.date.addEventListener('input', clearLookup);
+  form.elements.flightNumber.addEventListener('input', clearLookup);
+  lookup?.addEventListener('click', async () => {
+    const flightNumber = normalizeFlightNumber(form.elements.flightNumber.value);
+    const date = form.elements.date.value;
+    if (!flightNumber || form.elements.datePrecision.value !== 'day' || !date || !form.elements.date.validity.valid) {
+      reference.textContent = '请填写具体日期和航班号。';
+      return;
+    }
+    lookupRequest = new AbortController();
+    const { signal } = lookupRequest;
+    lookup.disabled = true;
+    reference.textContent = '正在查询…';
+    try {
+      const response = await api('/api/admin/flights/search', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ flightNumber, date }), signal,
+      });
+      if (!response.ok) throw new Error();
+      const { provider, results } = await response.json();
+      if (signal.aborted) return;
+      if (provider !== 'aviationstack') {
+        reference.textContent = '未配置航班查询服务，请手动录入。';
+        return;
+      }
+      const localTime = value => value?.slice(0, 16).replace('T', ' ') || '时间未知';
+      const rows = results.filter(item => item.source === 'aviationstack').map(item => [
+        item.flightNumber, item.airlineName,
+        `${item.fromAirport.code} ${localTime(item.scheduledDeparture)} → ${item.toAirport.code} ${localTime(item.scheduledArrival)}`,
+        item.aircraftType, item.aircraftReg,
+      ].filter(Boolean).join(' · '));
+      reference.textContent = rows.length
+        ? ['计划起降时间均为当地时间，请核对后手动填入。', ...rows].join('\n')
+        : '没有查到匹配航班，请核对日期和航班号。';
+    } catch {
+      if (!signal.aborted) reference.textContent = '查询失败，请稍后再试或手动录入。';
+    } finally {
+      if (!signal.aborted) lookup.disabled = false;
+    }
+  });
   const syncDatePrecision = () => {
     const precision = form.elements.datePrecision.value;
     const monthOnly = precision === 'month';
-    const unknown = precision === 'unknown';
-    form.elements.date.type = monthOnly ? 'month' : 'date';
-    form.elements.date.required = !unknown;
-    form.querySelector('[data-flight-date-field]').hidden = unknown;
+    form.elements.date.required = precision === 'day';
+    form.elements.month.required = monthOnly;
+    form.elements.month.disabled = !monthOnly;
+    form.querySelector('[data-month-field]').hidden = !monthOnly;
     form.elements.flightNumber.required = precision === 'day';
     form.querySelectorAll('[data-exact-date-field]').forEach((field) => field.hidden = precision !== 'day');
   };
   form.elements.datePrecision.addEventListener('change', () => {
-    form.elements.date.value = '';
+    clearLookup();
+    if (form.elements.datePrecision.value === 'month' && !form.elements.month.value) {
+      form.elements.month.value = form.elements.date.value.slice(0, 7);
+    }
     syncDatePrecision();
   });
 
   const normalizeFlightNumber = (value) => String(value ?? '').trim().toUpperCase().replace(/\s+/g, '');
   const airlineCode = (value) => normalizeFlightNumber(value).match(/^[A-Z0-9]{2}/)?.[0] ?? '';
-  const dateTime = (date, time, nextDay = false) => {
+  // Calendar arithmetic only. Browser time zones must not shift airport dates.
+  const dateTime = (date, time, day = 0, original) => {
     if (!date || !time) return undefined;
-    const d = new Date(`${date}T00:00:00`);
-    if (nextDay) d.setDate(d.getDate() + 1);
-    return `${d.toISOString().slice(0, 10)}T${time}:00`;
+    const datePart = new Date(Date.parse(date + 'T00:00:00Z') + Number(day) * 86400000).toISOString().slice(0, 10);
+    const local = `${datePart}T${time}`;
+    return original?.slice(0, 16) === local ? original : local + ':00';
   };
   const airportLabel = (airport) => `${airport.code} · ${airport.city || airport.name}${airport.name && airport.name !== airport.city ? ` · ${airport.name}` : ''}`;
   const fallbackAirport = (code) => ({ code: code.trim().toUpperCase(), name: code.trim().toUpperCase(), city: code.trim().toUpperCase(), country: '', lat: 0, lng: 0 });
@@ -115,7 +192,9 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
   }
 
   function resetForm() {
+    clearLookup();
     form.reset();
+    editing = undefined;
     form.elements.id.value = '';
     syncDatePrecision();
     title.textContent = '新增航班';
@@ -130,6 +209,7 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
     if (!query.trim()) { box.hidden = true; return; }
     const response = await api(`/api/admin/airports/search?q=${encodeURIComponent(query)}`);
     const data = await response.json().catch(() => ({ airports: [] }));
+    if (selectedAirports[kind] || picker.querySelector('input').value !== query || !picker.contains(document.activeElement)) return;
     box.innerHTML = '';
     (data.airports ?? []).forEach((airport) => {
       const button = document.createElement('button');
@@ -155,6 +235,8 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
     let timer;
     input.addEventListener('input', () => {
       selectedAirports[kind] = null;
+      picker.querySelector('[data-airport-selected]').textContent = '未选择机场';
+      picker.querySelector('[data-airport-results]').hidden = true;
       clearTimeout(timer);
       timer = setTimeout(() => searchAirport(kind, input.value), 160);
     });
@@ -179,7 +261,7 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
     error.hidden = true;
     const data = new FormData(form);
     const flightNumber = normalizeFlightNumber(data.get('flightNumber'));
-    const code = airlineCode(flightNumber);
+    const code = editing && normalizeFlightNumber(editing.flightNumber) === flightNumber ? editing.airlineCode : airlineCode(flightNumber);
     const fromAirport = selectedAirports.from ?? (/^[A-Z0-9]{3}$/.test(String(data.get('fromAirportSearch')).trim().toUpperCase()) ? fallbackAirport(String(data.get('fromAirportSearch'))) : null);
     const toAirport = selectedAirports.to ?? (/^[A-Z0-9]{3}$/.test(String(data.get('toAirportSearch')).trim().toUpperCase()) ? fallbackAirport(String(data.get('toAirportSearch'))) : null);
     if (!fromAirport || !toAirport) {
@@ -188,8 +270,7 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
       return;
     }
     const datePrecision = String(data.get('datePrecision'));
-    const rawDate = String(data.get('date'));
-    const date = datePrecision === 'unknown' ? '' : datePrecision === 'month' ? `${rawDate}-01` : rawDate;
+    const date = datePrecision === 'unknown' ? '' : data.get(datePrecision === 'month' ? 'month' : 'date');
     const body = {
       id: data.get('id') || undefined,
       date,
@@ -199,17 +280,17 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
       airlineName: data.get('airlineName') || (code ? airlineNames[code] : undefined),
       fromAirport,
       toAirport,
-      scheduledDeparture: datePrecision === 'day' ? dateTime(date, data.get('departureTime')) : undefined,
-      scheduledArrival: datePrecision === 'day' ? dateTime(date, data.get('arrivalTime'), form.elements.arrivalNextDay.checked) : undefined,
-      actualDeparture: datePrecision === 'day' ? dateTime(date, data.get('actualDepartureTime')) : undefined,
-      actualArrival: datePrecision === 'day' ? dateTime(date, data.get('actualArrivalTime'), form.elements.actualArrivalNextDay.checked) : undefined,
+      scheduledDeparture: datePrecision === 'day' ? dateTime(date, data.get('departureTime'), 0, editing?.scheduledDeparture) : undefined,
+      scheduledArrival: datePrecision === 'day' ? dateTime(date, data.get('arrivalTime'), data.get('arrivalDay'), editing?.scheduledArrival) : undefined,
+      actualDeparture: datePrecision === 'day' ? dateTime(date, data.get('actualDepartureTime'), data.get('actualDepartureDay'), editing?.actualDeparture) : undefined,
+      actualArrival: datePrecision === 'day' ? dateTime(date, data.get('actualArrivalTime'), data.get('actualArrivalDay'), editing?.actualArrival) : undefined,
       aircraftType: data.get('aircraftType') || undefined,
       aircraftReg: data.get('aircraftReg') || undefined,
       cabin: data.get('cabin') || undefined,
       seat: data.get('seat') || undefined,
       tripId: data.get('tripId') || undefined,
       note: data.get('note') || undefined,
-      source: 'manual',
+      source: editing ? undefined : 'manual',
     };
     const response = await api('/api/admin/flights', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (response.ok) window.location.reload();
@@ -221,19 +302,26 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
   document.querySelectorAll('[data-edit-flight]').forEach((button) => button.addEventListener('click', () => {
     const flight = JSON.parse(button.dataset.editFlight);
     resetForm();
+    editing = flight;
     title.textContent = '编辑航班';
     form.elements.id.value = flight.id;
     form.elements.datePrecision.value = flight.datePrecision ?? 'day';
     syncDatePrecision();
-    form.elements.date.value = flight.datePrecision === 'unknown' ? '' : flight.datePrecision === 'month' ? flight.date.slice(0, 7) : flight.date;
+    if (flight.datePrecision === 'month') form.elements.month.value = flight.date.slice(0, 7);
+    else if (flight.datePrecision !== 'unknown') form.elements.date.value = flight.date;
     form.elements.flightNumber.value = flight.flightNumber;
     form.elements.airlineName.value = flight.airlineName ?? '';
     form.elements.departureTime.value = flight.scheduledDeparture?.slice(11, 16) ?? '';
     form.elements.arrivalTime.value = flight.scheduledArrival?.slice(11, 16) ?? '';
-    form.elements.arrivalNextDay.checked = flight.scheduledArrival?.slice(0, 10) > flight.date;
     form.elements.actualDepartureTime.value = flight.actualDeparture?.slice(11, 16) ?? '';
     form.elements.actualArrivalTime.value = flight.actualArrival?.slice(11, 16) ?? '';
-    form.elements.actualArrivalNextDay.checked = (flight.actualArrival?.slice(0, 10) ?? '') > flight.date;
+    for (const [key, value] of [['arrivalDay', flight.scheduledArrival], ['actualDepartureDay', flight.actualDeparture], ['actualArrivalDay', flight.actualArrival]]) {
+      const days = value && (Date.parse(value.slice(0, 10)) - Date.parse(flight.date)) / 86400000;
+      if (!Number.isInteger(days)) continue;
+      const select = form.elements[key];
+      if (![...select.options].some(option => option.value === String(days))) select.add(new Option(`${days} 天`, String(days)));
+      select.value = String(days);
+    }
     form.elements.aircraftType.value = flight.aircraftType ?? '';
     form.elements.aircraftReg.value = flight.aircraftReg ?? '';
     form.elements.cabin.value = flight.cabin ?? '';
@@ -247,7 +335,7 @@ const [flights, trips] = await Promise.all([listFlights(), listTrips(true)]);
 
   document.querySelectorAll('[data-delete-flight]').forEach((button) => button.addEventListener('click', async () => {
     if (!confirm(`删除“${button.dataset.flightTitle}”？`)) return;
-    const response = await api(`/api/admin/flights/${button.dataset.deleteFlight}`, { method: 'DELETE' });
+    const response = await api(`/api/admin/flights/${encodeURIComponent(button.dataset.deleteFlight)}`, { method: 'DELETE' });
     if (response.ok) window.location.reload(); else alert('删除失败。');
   }));
 </script>

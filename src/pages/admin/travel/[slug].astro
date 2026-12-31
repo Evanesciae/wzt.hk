@@ -6,7 +6,7 @@ import { getTrip } from '../../../server/database';
 
 const slug = Astro.params.slug;
 const trip = slug ? await getTrip(slug, true) : undefined;
-if (!trip) return Astro.redirect('/404');
+if (!trip) return Astro.rewrite('/404');
 const typeLabels = { place: '地点', transit: '交通', meal: '餐饮', stay: '住宿', note: '事件' } as const;
 const firstLocation = trip.days.flatMap((day) => day.events).find((event) => event.location)?.location;
 const geoDefault = firstLocation ? [firstLocation.lng, firstLocation.lat] : [114.17, 22.32];
@@ -19,19 +19,19 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
       <div><a href="/admin/travel" class="back-link">← 行程列表</a><p class="eyebrow">TRAVEL EDITOR</p><h1>{trip.title}</h1><p>{trip.destination}</p></div>
       <div class="admin-editor-actions">
         <button type="button" class="text-button" data-edit-trip>编辑信息</button>
-        <a class="primary-button" href={`/travel/${trip.id}/`} target="_blank">查看公开页面 ↗</a>
+        {trip.draft ? <em class="draft-tag">草稿</em> : <a class="primary-button" href={`/travel/${trip.id}/`} target="_blank">查看公开页面 ↗</a>}
       </div>
     </header>
 
     <div class="admin-days" data-day-list>
       <button class="timeline-insert day-insert" type="button" data-add-day><span>＋</span><em>添加日期</em></button>
       {trip.days.map((day, dayIndex) => (
-        <section class="admin-day" data-day-id={day.id} data-day={JSON.stringify({ id: day.id, date: day.date, city: day.city, title: day.title, summary: day.summary })}>
+        <section id={`day-${day.id}`} class="admin-day" data-day-id={day.id} data-day={JSON.stringify({ id: day.id, date: day.date, city: day.city, title: day.title, summary: day.summary })}>
           <header class="admin-day-header" draggable="true" data-day-drag={day.id}><span class="admin-day-number">{String(dayIndex + 1).padStart(2, '0')}</span><div>{trip.datesTbd ? <span class="day-date-tbd">Day {dayIndex + 1}</span> : <time>{day.date}</time>}<h2>{day.title ?? day.city}</h2><p>{day.city}</p></div><div class="admin-day-actions"><button type="button" class="text-button" data-edit-day>编辑</button><button type="button" class="text-button" data-delete-day>删除</button></div></header>
           <button class="timeline-insert" type="button" data-add-event data-day-id={day.id} data-after="__start__"><span>＋</span><em>添加模块</em></button>
           <div class="admin-event-list">
             {day.events.map((event) => (
-              <div class="admin-event-wrap">
+              <div class="admin-event-wrap" id={`event-${event.id}`}>
                 <article class="admin-event" data-event={JSON.stringify(event)} data-photo-dropzone>
                   <div class="admin-event-order">{event.sortOrder + 1}</div>
                   <div class="admin-event-content">
@@ -78,11 +78,11 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
       ))}</fieldset>
       <div class="form-grid">
         <label class="full">标题<input name="title" required maxlength="120" /></label>
-        <label>到达时间<input name="time" type="time" step="3600" /></label>
+        <label>到达时间<input name="time" type="time" step="60" /></label>
         <label>时间来源<select name="timeSource"><option value="photo">照片</option><option value="manual">手填</option></select></label>
-        <label>地址（可选）<input name="address" /></label>
-        <label>纬度<input name="lat" type="number" step="any" /></label>
-        <label>经度<input name="lng" type="number" step="any" /></label>
+        <label>地址（需同时填经纬度）<input name="address" /></label>
+        <label>纬度<input name="lat" type="number" step="any" min="-90" max="90" /></label>
+        <label>经度<input name="lng" type="number" step="any" min="-180" max="180" /></label>
         <div class="full geo-picker">
           <label class="geo-search-label">地图选点（搜索或拖动图钉）<input name="geoSearch" data-geo-search placeholder="搜索地点/地址，回车查询" autocomplete="off" /></label>
           <ul class="geo-results" data-geo-results hidden></ul>
@@ -95,9 +95,9 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
           <label>出发地<input name="from" /></label><label>目的地<input name="to" /></label>
           <label>方式<select name="method"><option value="">未指定</option><option value="flight">飞机</option><option value="train">火车</option><option value="metro">地铁</option><option value="bus">巴士</option><option value="ferry">渡轮</option><option value="car">驾车</option><option value="walk">步行</option></select></label>
           <label>班次/车次（可选）<input name="number" /></label>
-          <label>终点纬度（可选）<input name="endLat" type="number" step="any" /></label>
-          <label>终点经度（可选）<input name="endLng" type="number" step="any" /></label>
-          <label>终点地址（可选）<input name="endAddress" /></label>
+          <label>终点纬度（可选）<input name="endLat" type="number" step="any" min="-90" max="90" /></label>
+          <label>终点经度（可选）<input name="endLng" type="number" step="any" min="-180" max="180" /></label>
+          <label>终点地址（需同时填终点经纬度）<input name="endAddress" /></label>
         </div>
         <div class="type-fields full" data-fields="meal">
           <label>餐别<select name="mealType"><option value="">未指定</option><option value="breakfast">早餐</option><option value="lunch">午餐</option><option value="dinner">晚餐</option><option value="cafe">咖啡</option><option value="snack">小吃</option></select></label>
@@ -129,10 +129,8 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
           <div class="ai-assist"><span>AI</span><button type="button" data-ai="polish" data-ai-target="body">润色</button><button type="button" data-ai="expand" data-ai-target="body">扩写</button><button type="button" data-ai="title-summary" data-ai-target="body">生成标题摘要</button></div>
         </label>
         <label class="full">出发前待确认（一行一条）<textarea name="pendingItems" rows="4"></textarea></label>
-        <label class="full form-checks">
-          <label><input name="draft" type="checkbox" /><span>草稿（不公开）</span></label>
-          <label><input name="featured" type="checkbox" /><span>精选</span></label>
-        </label>
+        <label class="full form-check-inline"><input name="draft" type="checkbox" checked /><span>草稿（不公开）。取消勾选后，行程和照片将公开，请勿上传敏感原件。</span></label>
+        <label class="form-check-inline"><input name="featured" type="checkbox" /><span>精选</span></label>
       </div>
       <p class="form-error" data-trip-error hidden></p>
       <footer><button type="button" class="text-button" data-dialog-close>取消</button><button type="submit" class="primary-button">保存</button></footer>
@@ -166,8 +164,20 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
   const error = dialog?.querySelector('[data-event-error]');
   const api = async (url, options = {}) => fetch(url, { ...options, headers: { ...(options.headers || {}), 'x-csrf-token': csrf } });
 
+  let editingEvent;
+  function resetEventForm(event) {
+    editingEvent = event;
+    form.reset();
+    error.hidden = true;
+    form.querySelectorAll('option[data-legacy]').forEach((option) => option.remove());
+    if (geoResults) geoResults.hidden = true;
+  }
+
   function setType(type) {
-    dialog?.querySelectorAll('[data-fields]').forEach((fields) => fields.hidden = fields.dataset.fields !== type);
+    dialog?.querySelectorAll('[data-fields]').forEach((fields) => {
+      fields.hidden = fields.dataset.fields !== type;
+      fields.querySelectorAll('input, select').forEach((input) => input.disabled = fields.hidden);
+    });
   }
   dialog?.querySelectorAll('input[name="type"]').forEach((input) => input.addEventListener('change', () => setType(input.value)));
   form?.elements.namedItem('time')?.addEventListener('input', () => {
@@ -176,19 +186,28 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
   document.querySelectorAll('[data-dialog-close]').forEach((button) => button.addEventListener('click', () => button.closest('dialog')?.close()));
 
   document.querySelectorAll('[data-add-event]').forEach((button) => button.addEventListener('click', () => {
-    form.reset(); form.elements.eventId.value = ''; form.elements.dayId.value = button.dataset.dayId;
+    resetEventForm(); form.elements.eventId.value = ''; form.elements.dayId.value = button.dataset.dayId;
     form.elements.afterEventId.value = button.dataset.after; title.textContent = '添加模块'; setType(''); dialog.showModal(); geoOpen();
   }));
 
   document.querySelectorAll('[data-edit-event]').forEach((button) => button.addEventListener('click', () => {
     const event = JSON.parse(button.closest('[data-event]').dataset.event);
-    form.reset(); title.textContent = '编辑模块'; form.elements.eventId.value = event.id;
+    resetEventForm(event); title.textContent = '编辑模块'; form.elements.eventId.value = event.id;
     form.elements.dayId.value = event.dayId; form.elements.type.value = event.type; form.elements.title.value = event.title;
     for (const key of ['time','note']) form.elements[key].value = event[key] ?? '';
     form.elements.timeSource.value = event.timeSource ?? (event.time ? 'manual' : 'photo');
     for (const key of ['address','lat','lng']) form.elements[key].value = key === 'address' ? event.location?.address ?? '' : event.location?.[key] ?? '';
-    for (const key of ['from','to','method','number','mealType','cost','rating','booking','category']) form.elements[key].value = event.data?.[key] ?? '';
-    for (const key of ['endAddress']) form.elements[key].value = event.data?.endLocation?.[key] ?? '';
+    for (const key of ['from','to','method','number','mealType','cost','rating','booking','category']) {
+      const input = form.elements[key];
+      const value = event.data?.[key] ?? '';
+      input.value = value;
+      if (input instanceof HTMLSelectElement && value && !input.value) {
+        const option = new Option(value, value, false, true);
+        option.dataset.legacy = '';
+        input.add(option);
+      }
+    }
+    form.elements.endAddress.value = event.data?.endLocation?.address ?? '';
     form.elements.endLat.value = event.data?.endLocation?.lat ?? '';
     form.elements.endLng.value = event.data?.endLocation?.lng ?? '';
     form.elements.dishes.value = event.data?.dishes?.join(', ') ?? ''; setType(event.type); dialog.showModal(); geoOpen();
@@ -197,12 +216,26 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
   form?.addEventListener('submit', async (submitEvent) => {
     submitEvent.preventDefault(); error.hidden = true;
     const data = new FormData(form); const type = data.get('type');
-    const extra = {};
-    for (const key of ['from','to','method','number','mealType','cost','booking','category']) if (data.get(key)) extra[key] = data.get(key);
-    if (data.get('dishes')) extra.dishes = String(data.get('dishes')).split(/[,，]/).map((item) => item.trim()).filter(Boolean);
-    if (data.get('rating')) extra.rating = Number(data.get('rating'));
+    for (const [lat, lng, address] of [['lat','lng','address'], ['endLat','endLng','endAddress']]) {
+      if ((data.get(lat) || data.get(lng) || data.get(address)) && (!data.get(lat) || !data.get(lng))) {
+        error.textContent = (lat === 'lat' ? '地点' : '终点') + '缺少坐标，请补全经纬度，或同时清空地址和坐标。';
+        error.hidden = false;
+        return;
+      }
+    }
+    // Keep legacy metadata that the active editor has no input for.
+    const extra = editingEvent?.type === type ? { ...editingEvent.data } : {};
+    for (const key of ['from','to','method','number','mealType','cost','booking','category','dishes','rating']) {
+      if (!data.has(key)) continue;
+      const value = data.get(key);
+      if (!value) delete extra[key];
+      else if (key === 'dishes') extra.dishes = String(value).split(/[,，]/).map((item) => item.trim()).filter(Boolean);
+      else if (key === 'rating') extra.rating = Number(value);
+      else extra[key] = value;
+    }
     const endLat = data.get('endLat'), endLng = data.get('endLng');
-    if (endLat !== '' && endLat != null && endLng !== '' && endLng != null) {
+    if (data.has('endLat')) delete extra.endLocation;
+    if (endLat && endLng) {
       extra.endLocation = { lat: Number(endLat), lng: Number(endLng) };
       if (data.get('endAddress')) extra.endLocation.address = String(data.get('endAddress'));
     }
@@ -366,6 +399,7 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
       .filter(Boolean)
       .sort();
     const lastDate = dates.at(-1);
+    if (!tripData.datesTbd && !lastDate) dayForm.elements.date.value = tripData.startDate ?? '';
     if (!tripData.datesTbd && lastDate) {
       const nextDate = new Date(`${lastDate}T00:00:00Z`);
       nextDate.setUTCDate(nextDate.getUTCDate() + 1);
@@ -403,7 +437,7 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
   if (dayList) {
     let dragDayId = null;
     let dayStartOrder = null;
-    const dayOrderOf = () => [...dayList.querySelectorAll('[data-day-id]')].map((section) => section.dataset.dayId);
+    const dayOrderOf = () => [...dayList.querySelectorAll(':scope > section[data-day-id]')].map((section) => section.dataset.dayId);
     dayList.querySelectorAll('[data-day-drag]').forEach((handle) => {
       handle.addEventListener('dragstart', (event) => {
         dragDayId = handle.dataset.dayDrag; dayStartOrder = dayOrderOf();
@@ -413,14 +447,15 @@ const tripMeta = { id: trip.id, title: trip.title, destination: trip.destination
       handle.addEventListener('dragover', (event) => {
         event.preventDefault(); event.dataTransfer.dropEffect = 'move';
         if (!dragDayId) return;
-        const section = handle.closest('[data-day-id]');
-        const dragging = dayList.querySelector(`[data-day-id="${CSS.escape(dragDayId)}"]`);
+        const section = handle.closest('section[data-day-id]');
+        const dragging = dayList.querySelector(`:scope > section[data-day-id="${CSS.escape(dragDayId)}"]`);
         if (!dragging || dragging === section) return;
         const rect = handle.getBoundingClientRect();
         dayList.insertBefore(dragging, event.clientY > rect.top + rect.height / 2 ? section.nextSibling : section);
       });
     });
     dayList.addEventListener('dragend', async () => {
+      if (!dragDayId) return;
       dayList.querySelectorAll('.is-dragging-photo').forEach((el) => el.classList.remove('is-dragging-photo'));
       const newOrder = dayOrderOf();
       if (!dragDayId || !dayStartOrder || newOrder.join(',') === dayStartOrder.join(',')) { dragDayId = null; dayStartOrder = null; return; }

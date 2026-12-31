@@ -1,0 +1,13 @@
+---
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import SearchResults from '../../components/SearchResults.astro';
+import { adminRedirect } from '../../lib/page-redirect';
+import { searchAdmin } from '../../server/search';
+
+if (!Astro.locals.adminSession) return adminRedirect(Astro.request, '/admin/login?next=%2Fadmin%2Fsearch');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+---
+
+<AdminLayout title="后台搜索">
+  <SearchResults search={searchAdmin} admin />
+</AdminLayout>

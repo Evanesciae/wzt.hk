@@ -1,93 +1,59 @@
-import { env, waitUntil } from 'cloudflare:workers';
+import { env } from 'cloudflare:workers';
 import type { APIRoute } from 'astro';
+import { getSession } from '../../server/auth';
+import { imageResponse, lookupPhoto, notFound } from '../../server/photo-access';
 
-type Bindings = {
-  MEDIA: R2Bucket;
-  IMAGES: ImagesBinding;
-  LOCAL_MEDIA_ORIGIN?: string;
-};
-
-function contentHeaders(object: R2ObjectBody, path: string) {
+async function stored(key: string, request: Request) {
+  const object = await env.MEDIA.get(key);
+  if (!object) return;
   const headers = new Headers();
   object.writeHttpMetadata(headers);
   if (!headers.has('content-type')) {
-    const extension = path.toLowerCase().split('.').pop();
-    const contentType = extension === 'png' ? 'image/png'
-      : extension === 'webp' ? 'image/webp'
-        : extension === 'gif' ? 'image/gif'
-          : 'image/jpeg';
-    headers.set('content-type', contentType);
+    const ext = key.split('.').pop()?.toLowerCase();
+    headers.set('content-type', ext && ['webp','gif','png'].includes(ext) ? 'image/' + ext : 'image/jpeg');
   }
-  headers.set('etag', object.httpEtag);
-  headers.set('cache-control', 'public, max-age=31536000, immutable');
-  return headers;
+  headers.set('ETag', object.httpEtag);
+  return imageResponse(request.headers.get('if-none-match') === object.httpEtag
+    ? new Response(null, { status: 304, headers })
+    : new Response(object.body, { headers }));
 }
 
-async function transformImage(bindings: Bindings, originalPath: string, width: number, persistPath?: string) {
-  const key = `originals/${originalPath}`;
-  const original = await bindings.MEDIA.get(key);
-  if (!original) return null;
+async function resizeLegacy(original: string, width: number) {
+  if (!Number.isInteger(width) || width < 1 || width > 4096) return notFound();
+  const object = await env.MEDIA.get('originals/' + original);
+  if (!object) return notFound();
   try {
-    const result = await bindings.IMAGES
-      .input(original.body)
-      .transform({ width, fit: 'scale-down' })
-      .output({ format: 'image/webp', quality: 90 });
-    const response = result.response();
-    const headers = new Headers(response.headers);
-    headers.set('cache-control', 'public, max-age=31536000, immutable');
-    if (persistPath && response.ok && response.body) {
-      const [clientBody, storedBody] = response.body.tee();
-      waitUntil(bindings.MEDIA.put(`public/${persistPath}`, storedBody, {
-        httpMetadata: {
-          contentType: headers.get('content-type') ?? 'image/webp',
-          cacheControl: 'public, max-age=31536000, immutable',
-        },
-        customMetadata: { source: originalPath, width: String(width) },
-      }));
-      return new Response(clientBody, { status: response.status, headers });
-    }
-    return new Response(response.body, { status: response.status, headers });
+    const result = await (env as Env & { IMAGES: ImagesBinding }).IMAGES
+      .input(object.body).transform({ width, fit: 'scale-down' }).output({ format: 'image/webp', quality: 90 });
+    return imageResponse(result.response());
   } catch {
-    // Some legacy originals exceed the Images binding input limit. They are
-    // still browser-compatible, so return the source instead of a broken image.
-    const fallback = await bindings.MEDIA.get(key);
-    return fallback
-      ? new Response(fallback.body, { headers: contentHeaders(fallback, originalPath) })
-      : null;
+    // Never return an original (including its metadata) on a failed transform.
+    return notFound();
   }
 }
 
-async function fetchLocalFallback(bindings: Bindings, path: string, url: URL) {
-  if (!bindings.LOCAL_MEDIA_ORIGIN) return null;
-  const fallback = new URL(`/media/${path}`, bindings.LOCAL_MEDIA_ORIGIN);
-  fallback.search = url.search;
-  const response = await fetch(fallback);
-  return response.ok ? response : null;
-}
-
-export const GET: APIRoute = async ({ params, request, url }) => {
-  if (!params.path || params.path.includes('..')) return new Response('Not found', { status: 404 });
-  const bindings = env as unknown as Bindings;
-  const width = Number(url.searchParams.get('width'));
-  const requestedWidth = Number.isInteger(width) && width > 0 && width <= 4096 ? width : undefined;
-
-  if (requestedWidth) {
-    return await transformImage(bindings, params.path, requestedWidth)
-      ?? await fetchLocalFallback(bindings, params.path, url)
-      ?? new Response('Not found', { status: 404 });
+export const GET: APIRoute = async ({ params, request, url, cookies }) => {
+  const path = params.path;
+  if (!path || path.includes('..') || /[\\?#\0]/.test(path) || path.startsWith('private/')) return notFound();
+  if (path.startsWith('memes/')) {
+    if (!await env.DB.prepare('SELECT 1 FROM memes WHERE file_path=?').bind(path).first()) return notFound();
+    return await stored('public/' + path, request) ?? notFound();
   }
+  if (url.hostname === 'meme.wzt.hk') return notFound();
+  const width = url.searchParams.has('width') ? Number(url.searchParams.get('width')) : undefined;
+  if (width !== undefined && (!Number.isInteger(width) || width < 1 || width > 4096)) return notFound();
+  const photo = await lookupPhoto(env.DB, path, width);
+  if (!photo || (photo.draft !== 0 && !await getSession(cookies))) return notFound();
 
-  const object = await bindings.MEDIA.get(`public/${params.path}`);
-  if (!object) {
-    const legacyVariant = params.path.match(/^(.*)-(\d+)\.(?:jpe?g|png|webp)$/i);
-    if (legacyVariant) {
-      const generated = await transformImage(bindings, `${legacyVariant[1]}.jpeg`, Number(legacyVariant[2]), params.path);
-      if (generated) return generated;
-    }
-    const fallback = await fetchLocalFallback(bindings, params.path, url);
-    if (fallback) return fallback;
-    return new Response('Not found', { status: 404 });
+  if (photo.original_path.startsWith('uploads-v2/')) {
+    // New photos stay in private storage even after publication. Only generated
+    // variants can be served, and withdrawing the parent immediately closes access.
+    if (width) return notFound();
+    return await stored('private/photos/variants/' + path, request) ?? notFound();
   }
-  if (request.headers.get('if-none-match') === object.httpEtag) return new Response(null, { status: 304 });
-  return new Response(object.body, { headers: contentHeaders(object, params.path) });
+  if (width) return resizeLegacy(photo.original_path, width);
+  const existing = await stored('public/' + path, request);
+  if (existing) return existing;
+  const legacy = path.match(/-(\d+)\.(?:jpe?g|png|webp)$/i);
+  return legacy ? resizeLegacy(photo.original_path, Number(legacy[1])) : notFound();
 };

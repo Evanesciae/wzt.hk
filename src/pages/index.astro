@@ -2,12 +2,11 @@
 import { env } from 'cloudflare:workers';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import TravelCard from '../components/TravelCard.astro';
-import { categoryTitle, formatDate, formatFlightDate } from '../lib/content';
-import { listPublicLinks } from '../lib/links';
-import { listFlights, listKbNotes, listTrips } from '../server/database';
+import { categoryTitle, formatDate } from '../lib/content';
+import { listKbNotes, listTrips } from '../server/database';
 
-const [notes, trips, flights, links] = await Promise.all([
-  listKbNotes(), listTrips(), listFlights(), listPublicLinks(),
+const [notes, trips] = await Promise.all([
+  listKbNotes(), listTrips(),
 ]);
 const today = new Intl.DateTimeFormat('sv-SE', { timeZone: env.APP_TIME_ZONE ?? 'Asia/Hong_Kong' }).format(new Date());
 const [nextTrip] = trips
@@ -26,29 +25,15 @@ const recentItems = [
   })),
 ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6);
 
-const searchIndex = [
-  ...notes.map((note) => ({
-    type: '笔记', title: note.title, meta: [categoryTitle(note.category), ...note.tags].join(' · '),
-    href: `/kb/${note.id}/`, search: `${note.title} ${note.summary} ${note.tags.join(' ')}`,
-  })),
-  ...trips.map((trip) => ({ type: '旅行', title: trip.title, meta: trip.destination, href: `/travel/${trip.id}/`, search: trip.summary })),
-  ...flights.map((flight) => ({
-    type: '航班', title: `${flight.fromAirport.code} → ${flight.toAirport.code}`,
-    meta: `${formatFlightDate(flight.date, flight.datePrecision)} · ${flight.flightNumber || '航班待确认'}`,
-    href: `/flights/${encodeURIComponent(flight.id)}/`,
-    search: `${flight.flightNumber} ${flight.airlineName ?? ''} ${flight.fromAirport.code} ${flight.fromAirport.city} ${flight.toAirport.code} ${flight.toAirport.city}`,
-  })),
-  ...links.map(({ data }) => ({ type: '链接', title: data.title, meta: data.description, href: data.url, search: data.url })),
-];
 ---
 
 <BaseLayout>
   <div class="container home-shell">
     <h1 class="sr-only">wzt.hk</h1>
     <section class="home-search" aria-label="全站搜索">
-      <button class="global-search-trigger" type="button" data-search-open>
+      <a class="global-search-trigger" href="/search/" data-search-open>
         <span aria-hidden="true">⌕</span><span>搜索笔记、旅行、航班和链接</span><kbd>⌘ K</kbd>
-      </button>
+      </a>
     </section>
 
     {nextTrip && (
@@ -76,59 +61,4 @@ const searchIndex = [
     </section>
   </div>
 
-  <dialog class="global-search-dialog" data-search-dialog aria-labelledby="global-search-title">
-    <div class="global-search-shell">
-      <header>
-        <label><span aria-hidden="true">⌕</span><input type="search" aria-label="全站搜索" placeholder="搜索笔记、旅行、航班和链接…" data-global-search /></label>
-        <button type="button" data-search-close aria-label="关闭搜索">×</button>
-      </header>
-      <h2 id="global-search-title" class="sr-only">全站搜索</h2>
-      <div class="global-search-results" data-search-results></div>
-      <p class="global-search-hint" data-search-hint>输入关键词开始搜索；也可以搜索机场代码或航班号。</p>
-    </div>
-  </dialog>
 </BaseLayout>
-
-<script is:inline define:vars={{ searchIndex }}>
-  const dialog = document.querySelector('[data-search-dialog]');
-  const input = document.querySelector('[data-global-search]');
-  const results = document.querySelector('[data-search-results]');
-  const hint = document.querySelector('[data-search-hint]');
-  const normalize = (value) => String(value ?? '').toLocaleLowerCase().normalize('NFKC');
-  const openSearch = () => {
-    if (!dialog) return;
-    dialog.showModal();
-    setTimeout(() => input?.focus(), 0);
-  };
-  const closeSearch = () => dialog?.close();
-  document.querySelector('[data-search-open]')?.addEventListener('click', openSearch);
-  document.querySelector('[data-search-link]')?.addEventListener('click', (event) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    openSearch();
-  });
-  document.querySelector('[data-search-close]')?.addEventListener('click', closeSearch);
-  dialog?.addEventListener('click', (event) => { if (event.target === dialog) closeSearch(); });
-  if (location.hash === '#search') {
-    openSearch();
-    history.replaceState(history.state, '', location.pathname + location.search);
-  }
-  input?.addEventListener('input', () => {
-    const query = normalize(input.value.trim());
-    results.innerHTML = '';
-    if (!query) { hint.hidden = false; return; }
-    const matches = searchIndex.filter((item) => normalize(`${item.title} ${item.meta} ${item.search}`).includes(query)).slice(0, 10);
-    hint.hidden = true;
-    if (matches.length === 0) {
-      const empty = document.createElement('p'); empty.className = 'global-search-empty'; empty.textContent = '没有找到匹配内容。'; results.append(empty); return;
-    }
-    matches.forEach((item) => {
-      const link = document.createElement('a'); link.href = item.href;
-      const identity = document.createElement('span');
-      const title = document.createElement('strong'); title.textContent = item.title;
-      const meta = document.createElement('small'); meta.textContent = `${item.type} · ${item.meta}`;
-      const arrow = document.createElement('span'); arrow.textContent = '→';
-      identity.append(title, meta); link.append(identity, arrow); results.append(link);
-    });
-  });
-</script>

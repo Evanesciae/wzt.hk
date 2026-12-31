@@ -1,0 +1,82 @@
+---
+import PageHeader from './PageHeader.astro';
+import type { searchPublic } from '../server/search';
+
+interface Props {
+  search: typeof searchPublic;
+  admin?: boolean;
+}
+
+const { search, admin = false } = Astro.props;
+const path = admin ? '/admin/search' : '/search/';
+const title = admin ? '后台搜索' : '全站搜索';
+const description = admin
+  ? '搜索笔记、账本和行程，包含草稿。'
+  : '搜索笔记正文、旅行地点、航班和链接。';
+const params = Astro.url.searchParams;
+const query = (params.get('q') ?? '').trim().slice(0, 100);
+const requestedPage = Number(params.get('page'));
+const page = Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage <= 10_000 ? requestedPage : 1;
+const { items, hasMore } = query ? await search(query, page) : { items: [], hasMore: false };
+const pageLink = (n: number) => path + '?' + new URLSearchParams({ q: query, page: String(n) });
+---
+
+<div class="container page-shell results">
+  <PageHeader eyebrow="SEARCH" title={title} description={description} />
+  <form action={path} method="get" role="search" aria-label={title} autocomplete="off">
+    <label class="search-field">
+      <span class="sr-only">关键词</span>
+      <input id="search" name="q" type="search" value={query} maxlength="100" required data-global-search
+        placeholder={admin ? '标题或正文关键词' : '地名、航班号或关键词'} spellcheck="false" />
+    </label>
+    <button type="submit" class="primary-button">搜索</button>
+    {query && <a class="text-button" href={path}>清空</a>}
+  </form>
+  {items.length > 0 ? (
+    <ul aria-label="搜索结果">
+      {items.map(item => (
+        <li>
+          <a href={item.href} rel="noreferrer">
+            <span class="kind">{item.type}{admin && item.draft && <em class="draft-tag">草稿</em>}</span>
+            <h2>{item.title}</h2>
+            {item.detail && <p>{item.detail}</p>}
+          </a>
+        </li>
+      ))}
+    </ul>
+  ) : query && (
+    <p class="empty">
+      {page > 1 ? <a href={pageLink(1)}>本页已无结果，返回第一页 →</a> : '没有找到相关内容，试试更短的关键词。'}
+    </p>
+  )}
+  {query && (page > 1 || hasMore) && (
+    <nav aria-label="搜索翻页">
+      {page > 1 && <a href={pageLink(page - 1)} rel="prev">← 上一页</a>}
+      <span>第 {page} 页</span>
+      {hasMore && page < 10_000 && <a href={pageLink(page + 1)} rel="next">下一页 →</a>}
+    </nav>
+  )}
+</div>
+
+<style>
+  .results { max-width: 800px; }
+  form { display: flex; align-items: center; gap: 8px; margin-bottom: 28px; }
+  .search-field { flex: 1; min-width: 0; padding: 10px 12px; }
+  .search-field input { min-width: 0; font-size: 16px; }
+  form button, form a { flex: none; font-size: 14px; }
+  form button { margin: 0; border: 0; cursor: pointer; color: var(--bg); }
+  ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  li a { display: block; padding: 18px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .kind { font-size: 12px; color: var(--accent); }
+  h2 { margin: 3px 0; font-size: 18px; }
+  p, nav { color: var(--text-2); font-size: 14px; }
+  p { margin: 0; }
+  nav { display: flex; gap: 20px; align-items: center; justify-content: center; margin-top: 24px; }
+  nav a, .empty a { color: var(--accent); padding-block: 10px; }
+  li a:hover h2, nav a:hover, .empty a:hover { color: var(--accent); text-decoration: underline; }
+  @media (max-width: 480px) {
+    form { gap: 4px; }
+    form button, form a { padding-inline: 8px; }
+    .search-field { padding-inline: 8px; }
+  }
+</style>

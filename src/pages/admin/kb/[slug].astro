@@ -5,26 +5,27 @@ import { kbCategories } from '../../../lib/content';
 
 const slug = Astro.params.slug;
 const note = slug ? await getKbNote(slug, true) : undefined;
-if (!note) return Astro.redirect('/404');
+if (!note) return Astro.rewrite('/404');
 ---
 
 <AdminLayout title={`编辑 ${note.title}`}>
   <div class="container admin-editor" data-note-id={note.id}>
     <header class="admin-editor-header">
       <div><a href="/admin/kb" class="back-link">← 笔记列表</a><p class="eyebrow">NOTE EDITOR</p><h1>{note.title}</h1><p>{note.updatedAt}</p></div>
-      <a class="primary-button" href={`/kb/${note.id}/`} target="_blank">查看公开页面 ↗</a>
+      {note.draft ? <em class="draft-tag">草稿</em> : <a class="primary-button" href={`/kb/${note.id}/`} target="_blank">查看公开页面 ↗</a>}
     </header>
 
-    <form data-note-form>
+    <form method="post" data-note-form>
       <div class="form-grid">
         <label class="full">标题<input name="title" required maxlength="120" value={note.title} /></label>
         <label class="full">摘要<input name="summary" required value={note.summary} /></label>
-        <label>分类<select name="category">{kbCategories.map((c) => <option value={c.slug} selected={c.slug === note.category}>{c.title}</option>)}</select></label>
+        <label>分类<select name="category">
+          {!kbCategories.some(c => c.slug === note.category) && <option value={note.category} selected>{note.category}（旧分类）</option>}
+          {kbCategories.map((c) => <option value={c.slug} selected={c.slug === note.category}>{c.title}</option>)}</select></label>
         <label>标签（逗号分隔）<input name="tags" value={note.tags.join(', ')} /></label>
-        <label class="full form-checks">
-          <label><input name="strict" type="checkbox" checked={note.strict} /><span>严谨模式（AI 只整理不臆造）</span></label>
-          <label><input name="draft" type="checkbox" checked={note.draft} /><span>草稿（不公开）</span></label>
-        </label>
+        <label class="full form-check-inline"><input name="draft" type="checkbox" checked={note.draft} /><span>草稿（不公开）</span></label>
+        <label class="form-check-inline"><input name="featured" type="checkbox" checked={note.featured} /><span>精选</span></label>
+        <label class="form-check-inline"><input name="strict" type="checkbox" checked={note.strict} /><span>严谨模式（AI 只整理不臆造）</span></label>
         <label class="full">正文（Markdown）<textarea name="body" rows="16">{note.body}</textarea>
           <div class="ai-assist"><span>AI</span><button type="button" data-ai="polish" data-ai-target="body">润色</button><button type="button" data-ai="expand" data-ai-target="body">扩写</button><button type="button" data-ai="title-summary" data-ai-target="body">生成标题摘要</button></div>
         </label>
@@ -49,7 +50,7 @@ if (!note) return Astro.redirect('/404');
     const body = {
       title: data.get('title'), summary: data.get('summary'), category: data.get('category'),
       tags: String(data.get('tags') ?? '').split(/[,，]/).map((item) => item.trim()).filter(Boolean),
-      body: data.get('body'), strict: form.elements.strict.checked, draft: form.elements.draft.checked,
+      body: data.get('body'), strict: form.elements.strict.checked, draft: form.elements.draft.checked, featured: form.elements.featured.checked,
     };
     const response = await api(`/api/admin/kb/${noteId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (response.ok) window.location.reload(); else { error.textContent = '保存失败，请检查输入。'; error.hidden = false; }

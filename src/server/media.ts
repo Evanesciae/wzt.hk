@@ -69,8 +69,8 @@ async function processImageUpload(
   const photoId = crypto.randomUUID();
   const group = safeSegment(groupName);
   const item = safeSegment(itemName);
-  const originalPath = `${group}/${item}/${photoId}${ext}`;
-  const key = `originals/${originalPath}`;
+  const originalPath = `uploads-v2/${group}/${item}/${photoId}${ext}`;
+  const key = `private/photos/originals/${originalPath}`;
   const storedKeys = [key];
 
   try {
@@ -105,11 +105,11 @@ async function processImageUpload(
         .output({ format: 'image/webp', quality: WEB_IMAGE_QUALITY });
       const response = transformed.response();
       if (!response.ok || !response.body) throw new Error('IMAGE_TRANSFORM_FAILED');
-      const variantKey = `public/${variantPath}`;
+      const variantKey = `private/photos/variants/${variantPath}`;
       await bindings().MEDIA.put(variantKey, response.body, {
         httpMetadata: {
           contentType: 'image/webp',
-          cacheControl: 'public, max-age=31536000, immutable',
+          cacheControl: 'private, no-store',
         },
         customMetadata: {
           source: originalPath,
@@ -178,9 +178,10 @@ export async function processCityUpload(
 }
 
 async function deleteStoredPhoto(originalPath: string, variants: PhotoVariant[]) {
+  const current = originalPath.startsWith('uploads-v2/');
   const keys = [
-    `originals/${originalPath}`,
-    ...variants.filter((variant) => !variant.path.includes('?')).map((variant) => `public/${variant.path}`),
+    (current ? 'private/photos/originals/' : 'originals/') + originalPath,
+    ...variants.filter((variant) => !variant.path.includes('?')).map((variant) => (current ? 'private/photos/variants/' : 'public/') + variant.path),
   ];
   await bindings().MEDIA.delete(keys);
 }

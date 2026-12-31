@@ -1,0 +1,179 @@
+<div class="trip-generator">
+  <form method="post" data-gen-form class="gen-form">
+    <div class="form-grid">
+      <label>目的地<input name="destination" required maxlength="200" /></label>
+      <label>网址标识（可空，默认从标题生成）<input name="slug" maxlength="80" placeholder="例如 osaka-2025" /></label>
+      <label>开始日期<input name="startDate" type="date" required /></label>
+      <label>结束日期<input name="endDate" type="date" required /></label>
+      <label class="full">旅行提纲（随便写：每天去哪、做什么、交通…）<textarea name="outline" rows="8" required placeholder="Day1 台北：总统府、中正纪念堂、晚上西门町&#10;Day2 故宫、士林夜市&#10;Day3 101、象山，傍晚高铁去高雄"></textarea></label>
+    </div>
+    <p class="form-error" data-gen-status role="status" hidden></p>
+    <p class="hint">生成时会将提纲、目的地和日期发送给配置的 AI 服务。请勿填写证件号等敏感信息。</p>
+    <button type="submit" class="primary-button">生成计划</button>
+  </form>
+
+  <section data-gen-preview hidden>
+    <div class="section-heading"><div><p class="eyebrow">PREVIEW</p><h2>预览与确认</h2></div></div>
+    <p class="hint">最多选择 62 天、300 个活动。地点名会写入备注，保存后可在编辑页手动定位。</p>
+    <div class="gen-meta"></div>
+    <div class="gen-days"></div>
+    <p class="form-error" data-create-status role="status" hidden></p>
+    <a class="text-link" data-existing hidden>查看已有行程 →</a>
+    <button type="button" class="primary-button" data-create>确认创建草稿</button>
+  </section>
+</div>
+
+<style>
+  .trip-generator { margin-bottom: 48px; }
+  .hint { font-size: 13px; color: var(--text-2); }
+  .gen-meta :global(input) { min-width: 0; padding: 8px; border: 1px solid var(--line-strong); border-radius: 5px; }
+  .gen-days :global(input[type=checkbox]) { min-width: 0; }
+  @media (max-width: 540px) {
+    .gen-meta { grid-template-columns: minmax(0, 1fr); }
+    .gen-days :global(.gen-event) { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+    .gen-days :global(.gen-event > input) { grid-column: 1/-1; }
+  }
+</style>
+
+<script>
+  // @ts-nocheck
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? '';
+  const api = async (url, options = {}) => fetch(url, { ...options, headers: { ...(options.headers || {}), 'x-csrf-token': csrf } });
+  const slugify = (s) => s.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+  const typeLabels = { place: '地点', transit: '交通', meal: '餐饮', stay: '住宿', note: '事件' };
+
+  const form = document.querySelector('[data-gen-form]');
+  const statusEl = document.querySelector('[data-gen-status]');
+  const preview = document.querySelector('[data-gen-preview]');
+  const metaEl = preview?.querySelector('.gen-meta');
+  const daysEl = preview?.querySelector('.gen-days');
+  const createBtn = document.querySelector('[data-create]');
+  const createStatus = document.querySelector('[data-create-status]');
+
+  const existing = document.querySelector('[data-existing]');
+  const generateBtn = form?.querySelector('button[type="submit"]');
+  function setBusy(busy) {
+    generateBtn.disabled = busy;
+    createBtn.disabled = busy;
+  }
+
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (generateBtn.disabled) return;
+    const data = new FormData(form);
+    const outline = String(data.get('outline') ?? '');
+    if (!outline.trim()) return;
+    if (data.get('startDate') > data.get('endDate')) {
+      statusEl.hidden = false;
+      statusEl.textContent = '结束日期不能早于开始日期。';
+      return;
+    }
+    setBusy(true);
+    createStatus.hidden = existing.hidden = true;
+    statusEl.hidden = false; statusEl.textContent = 'AI 生成中…（可能要十几秒，请稍候）'; statusEl.style.color = '';
+    preview.hidden = true;
+    try {
+      const res = await api('/api/admin/ai', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ task: 'trip-plan', text: outline, destination: data.get('destination'), startDate: data.get('startDate'), endDate: data.get('endDate') }) });
+      const result = await res.json().catch(() => ({}));
+      if (!res.ok) { statusEl.textContent = `生成失败：${result.error ?? res.status}`; return; }
+      if (!Array.isArray(result.plan?.days) || !result.plan.days.length) throw new Error('没有可预览的行程，请调整提纲后重试。');
+      renderPreview(result.plan, data);
+      statusEl.hidden = true;
+      preview.hidden = false;
+    } catch (err) { statusEl.textContent = `请求失败：${err instanceof Error ? err.message : '网络错误'}`; }
+    finally { setBusy(false); }
+  });
+
+  function renderPreview(plan, formData) {
+    const slug = formData.get('slug') || slugify(plan.title || '') || ('trip-' + formData.get('startDate'));
+    metaEl.innerHTML = `
+      <label class="full">标题<input data-meta="title" maxlength="120" value="${escapeAttr(plan.title || '')}" /></label>
+      <label class="full">摘要<input data-meta="summary" maxlength="4000" value="${escapeAttr(plan.summary || '')}" /></label>
+      <label>网址标识<input data-meta="slug" maxlength="80" value="${escapeAttr(slug)}" /></label>`;
+    daysEl.innerHTML = '';
+    (plan.days || []).forEach((day, di) => {
+      const dayWrap = document.createElement('div');
+      dayWrap.className = 'gen-day';
+      dayWrap.innerHTML = `
+        <div class="gen-day-head"><label><input type="checkbox" data-day-include checked /> 第 ${di + 1} 天</label>
+        <input aria-label="日期" type="date" data-day-date value="${escapeAttr(day.date || '')}" placeholder="YYYY-MM-DD" />
+        <input aria-label="城市" data-day-city value="${escapeAttr(day.city || '')}" placeholder="城市" />
+        <input aria-label="当天标题" data-day-title value="${escapeAttr(day.title || '')}" placeholder="当天标题（可空）" /></div>
+        <div class="gen-events"></div>`;
+      const eventsEl = dayWrap.querySelector('.gen-events');
+      (day.events || []).forEach((ev, ei) => {
+        const evWrap = document.createElement('div');
+        evWrap.className = 'gen-event';
+        evWrap.innerHTML = `
+          <label><input type="checkbox" aria-label="加入行程" data-ev-include checked /></label>
+          <select aria-label="类型" data-ev-type>${Object.entries(typeLabels).map(([v, l]) => `<option value="${v}"${ev.type === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+          <input aria-label="标题" data-ev-title value="${escapeAttr(ev.title || '')}" placeholder="标题" />
+          <input aria-label="时间" data-ev-time value="${escapeAttr(ev.time || '')}" placeholder="HH:MM" />
+          <input aria-label="地点名" data-ev-place value="${escapeAttr(ev.placeName || '')}" placeholder="地点名" />
+          <input aria-label="备注" data-ev-note value="${escapeAttr(ev.note || '')}" placeholder="备注" />`;
+        eventsEl.appendChild(evWrap);
+      });
+      daysEl.appendChild(dayWrap);
+    });
+  }
+
+  function escapeAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+
+  function selectedDays() {
+    const selected = (root, row, checkbox) =>
+      [...root.querySelectorAll(row)].filter(el => el.querySelector(checkbox).checked);
+    return selected(daysEl, '.gen-day', '[data-day-include]').map(day => ({
+      date: day.querySelector('[data-day-date]').value,
+      city: day.querySelector('[data-day-city]').value,
+      title: day.querySelector('[data-day-title]').value,
+      events: selected(day, '.gen-event', '[data-ev-include]').map(ev => ({
+        type: ev.querySelector('[data-ev-type]').value,
+        title: ev.querySelector('[data-ev-title]').value,
+        time: ev.querySelector('[data-ev-time]').value.trim(),
+        placeName: ev.querySelector('[data-ev-place]').value,
+        note: ev.querySelector('[data-ev-note]').value,
+      })),
+    }));
+  }
+
+  createBtn?.addEventListener('click', async () => {
+    if (createBtn.disabled || !form.reportValidity()) return;
+    createStatus.hidden = false;
+    existing.hidden = true;
+    createStatus.textContent = '正在保存草稿…';
+    setBusy(true);
+    try {
+      const meta = Object.fromEntries([...metaEl.querySelectorAll('[data-meta]')].map(el => [el.dataset.meta, el.value]));
+      const body = {
+        id: meta.slug, title: meta.title, summary: meta.summary,
+        destination: form.elements.destination.value, startDate: form.elements.startDate.value,
+        endDate: form.elements.endDate.value, days: selectedDays(),
+      };
+      const response = await api('/api/admin/trip-import', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const result = await response.json();
+      if (response.ok && result.id) {
+        window.location.assign('/admin/travel/' + encodeURIComponent(result.id));
+        return;
+      }
+      const errors = {
+        INVALID_TRIP: '请检查网址标识、标题、日期、城市和活动时间（HH:MM），选择 1 到 62 天。',
+        INVALID_DATES: '日期须在行程范围内，按先后排列，不能重复。',
+        RESERVED_TRIP_ID: '网址标识 flights 和 generate 已保留，请换一个。',
+        TOO_MANY_EVENTS: '所选活动超过 300 个，请减少后再试。',
+        TRIP_EXISTS: '该网址标识已存在。请先核对是否已保存，原行程未被覆盖。',
+        IMPORT_FAILED: '保存失败，本次行程已整体回滚。请稍后重试。',
+      };
+      if (result.error === 'TRIP_EXISTS' && result.id) {
+        existing.href = '/admin/travel/' + encodeURIComponent(result.id);
+        existing.hidden = false;
+      }
+      createStatus.textContent = errors[result.error] || (response.status === 413
+        ? '内容过长，请减少活动或缩短备注。' : '保存失败，请检查登录状态后重试。');
+    } catch {
+      createStatus.textContent = '未收到保存结果。请使用相同的网址标识重试，避免重复创建。';
+    }
+    setBusy(false);
+  });
+</script>

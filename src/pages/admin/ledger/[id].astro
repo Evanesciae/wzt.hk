@@ -1,9 +1,10 @@
 ---
+import LedgerForm from '../../../components/LedgerForm.astro';
 import { Marked } from 'marked';
 import AdminLayout from '../../../layouts/AdminLayout.astro';
 import { getDeliverable } from '../../../server/ledger';
 const item = Astro.params.id && await getDeliverable(Astro.params.id);
-if (!item) return Astro.redirect('/404');
+if (!item) return Astro.rewrite('/404');
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const markdown = new Marked({ renderer: {
   html({ text }) { return escape(text); },
@@ -24,8 +25,12 @@ const bodyHtml = await markdown.parse(item.content_md);
     <a class="back-link" href="/admin/ledger">← 小屋账本</a>
     <header class="article-header"><p class="eyebrow">{item.category} · {item.status} · {item.executor}</p><h1>{item.title}</h1><p>{item.summary}</p>
       <div class="article-meta"><span>创建于 {item.created_at.slice(0, 10)}</span><span>更新于 {item.updated_at.slice(0, 10)}</span></div>
-      <div class="ledger-actions"><a class="text-button" href={`/admin/ledger/${item.id}/edit`}>编辑</a><button class="text-button" type="button" data-delete={item.id}>删除</button></div>
+      <div class="ledger-actions"><a class="text-button" href="#edit">编辑</a><button class="text-button" type="button" data-delete={item.id}>删除</button></div>
     </header>
+    <section id="edit" class="admin-editor">
+      <h2>编辑记录</h2>
+      <LedgerForm item={item} />
+    </section>
     {item.external_url && <p class="ledger-external"><a class="text-link" href={item.external_url} target="_blank" rel="noopener noreferrer">打开外部链接 ↗</a></p>}
     {item.content_md ? <article class="prose" set:html={bodyHtml} /> : <p class="admin-empty-state">暂时没有正文。</p>}
   </div>
@@ -42,4 +47,10 @@ const bodyHtml = await markdown.parse(item.content_md);
     } catch { alert('删除失败，请重试。'); button.disabled = false; }
   });
 </script>
-<style>.ledger-actions { display:flex; gap:16px; margin-top:20px; } .ledger-external { margin-top:24px; }</style>
+<style>
+  #edit { display: none; scroll-margin-top: 90px; padding: 24px 0; }
+  #edit:target { display: block; }
+  #edit h2 { margin-bottom: 20px; }
+  #edit:target ~ *, .article-header:has(+ #edit:target) .ledger-actions { display: none; }
+  .ledger-actions { display:flex; gap:16px; margin-top:20px; } .ledger-external { margin-top:24px; }
+</style>

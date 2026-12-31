@@ -1,9 +1,12 @@
+import { legacyAsset } from './server/photo-access';
 import { handle } from '@astrojs/cloudflare/handler';
 import type { NtuEnv } from './server/ntu/core';
 import { runSync } from './server/ntu/service';
 
 export default {
-  fetch: handle,
+  async fetch(...args: Parameters<typeof handle>) {
+    return await legacyAsset(args[0], args[1]) ?? handle(...args);
+  },
   async scheduled(_event: unknown, env: NtuEnv) {
     try {
       // The saved enable flag, interval and D1 lease gate each run.

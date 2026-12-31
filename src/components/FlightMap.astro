@@ -2,6 +2,7 @@
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { SurfaceRoute } from '../data/travel-routes';
 import type { Flight } from '../server/types';
+import { hasCoordinates } from '../lib/flight-data';
 
 interface Props {
   flights: Flight[];
@@ -13,16 +14,15 @@ const { flights, surfaceRoutes = [], compact = false } = Astro.props;
 const routes = flights.map((flight) => ({
   from: { code: flight.fromAirport.code, city: flight.fromAirport.city, lat: flight.fromAirport.lat, lng: flight.fromAirport.lng },
   to: { code: flight.toAirport.code, city: flight.toAirport.city, lat: flight.toAirport.lat, lng: flight.toAirport.lng },
-})).filter((route) => Number.isFinite(route.from.lat) && Number.isFinite(route.from.lng)
-  && Number.isFinite(route.to.lat) && Number.isFinite(route.to.lng));
+})).filter(route => hasCoordinates(route.from) && hasCoordinates(route.to));
 const hasJourneys = routes.length > 0 || surfaceRoutes.length > 0;
 ---
 
 <div class:list={['flight-map-frame', compact && 'flight-map-compact']} data-flight-map data-compact={compact ? 'true' : 'false'} data-routes={JSON.stringify(routes)} data-surface-routes={JSON.stringify(surfaceRoutes)}>
-  <div class="flight-map-actions">
+  {hasJourneys && <div class="flight-map-actions">
     <button class="map-fullscreen-button" type="button" data-flight-map-fullscreen aria-label="全屏查看旅行足迹">全屏</button>
     <button class="map-fullscreen-button" type="button" data-flight-map-home aria-label="缩小至地球视图">地球</button>
-  </div>
+  </div>}
   <div class="map-canvas flight-globe-canvas" data-flight-map-canvas aria-label="可旋转的球形旅行足迹地图"></div>
   {hasJourneys && <div class="journey-map-legend" aria-label="路线图例">
     {routes.length > 0 && <span><i class="is-flight"></i>飞机</span>}

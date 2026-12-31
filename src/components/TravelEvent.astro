@@ -64,10 +64,6 @@ const photoItems = preparedPhotos.map((photo) => ({
     {event.location?.address && <p class="event-address">{event.location.address}</p>}
     {event.location && <button class="event-map-link" type="button" data-event-map data-day-id={event.dayId} data-lat={event.location.lat} data-lng={event.location.lng} data-title={event.title}>地图定位 ↗</button>}
     {event.note && <p class="event-note">{event.note}</p>}
-    {event.type === 'stay' && event.data.booking && (
-      <a class="text-link" href={event.data.booking} target="_blank" rel="noreferrer">查看预订 ↗</a>
-    )}
-
     {preparedPhotos.length > 0 && (
       <div class="event-photo-album" data-photo-gallery data-photo-items={JSON.stringify(photoItems)}>
         <div class="event-photos" aria-label={`${event.title}照片预览`}>
